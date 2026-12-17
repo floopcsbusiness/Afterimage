@@ -17,7 +17,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.lwjgl.opengl.EXTMemoryObject.*;
@@ -180,11 +179,14 @@ public final class FrameWarp {
 		GLCapabilities caps = GL.getCapabilities();
 		if (!caps.GL_EXT_memory_object_win32 || !caps.GL_EXT_semaphore_win32 || !caps.GL_ARB_copy_image)
 			throw new IllegalStateException("GPU driver lacks GL_EXT_memory_object_win32 / GL_EXT_semaphore_win32 / copy_image");
-		Path dll = Path.of(System.getProperty("framewarp.bridge", "fwbridge.dll"));
-		Path latewarpDir = Path.of(System.getProperty("framewarp.latewarpDir", "."));
-		if (!Files.isRegularFile(latewarpDir.resolve("nvngx_latewarp.dll")))
-			throw new IllegalStateException("nvngx_latewarp.dll not found in " + latewarpDir.toAbsolutePath()
-					+ ". Point -Dframewarp.latewarpDir at the folder with the file from your THE FINALS install.");
+		Path dll, latewarpDir;
+		try {
+			dll = Setup.bridgeDll();
+			latewarpDir = Setup.latewarpDir();
+		} catch (java.io.IOException e) {
+			Minecraft.getInstance().gui.setOverlayMessage(Component.literal("Frame Warp off: " + e.getMessage()), false);
+			throw new IllegalStateException(e.getMessage(), e);
+		}
 		byte[] luid = new byte[8];
 		try (MemoryStack s = MemoryStack.stackPush()) {
 			ByteBuffer b = s.malloc(8);

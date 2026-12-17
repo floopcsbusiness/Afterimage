@@ -12,3 +12,4 @@ mod/.gradle/
 mod/build/
 mod/run/
 *.log
+mod/run-release/

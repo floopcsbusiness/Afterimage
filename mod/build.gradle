@@ -24,13 +24,26 @@ processResources {
 	}
 }
 
-// fwbridge.dll and the Frame Warp runtime are found at run time (see FrameWarp.start), never packed into the jar.
+// fwbridge.dll (ours) goes into the jar and is unpacked at run time. NVIDIA's nvngx_latewarp.dll is never packed:
+// Setup.latewarpDir finds it in the user's own THE FINALS install.
+def bridgeDll = file("../bridge/bin/fwbridge.dll")
+processResources {
+	from(bridgeDll) { into "natives" }
+	doFirst { if (!bridgeDll.isFile()) throw new GradleException("build the bridge first: ../bridge/build.bat") }
+}
+
 loom {
 	runs {
 		client {
 			vmArg "--enable-native-access=ALL-UNNAMED"
 			property "framewarp.bridge", file("../bridge/bin/fwbridge.dll").absolutePath
 			property "framewarp.latewarpDir", file("../warp-lab/finals-reflex2").absolutePath
+		}
+		// Like a normal install: no dev paths, so the jar's own fwbridge.dll and the Steam search are used.
+		clientRelease {
+			client()
+			name "Minecraft Client (release paths)"
+			runDir "run-release"
 		}
 	}
 }
