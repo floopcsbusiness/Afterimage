@@ -37,7 +37,7 @@ loom {
 		client {
 			vmArg "--enable-native-access=ALL-UNNAMED"
 			property "framewarp.bridge", file("../bridge/bin/fwbridge.dll").absolutePath
-			property "framewarp.latewarpDir", file("../warp-lab/finals-reflex2").absolutePath
+			property "framewarp.latewarpDir", "C:/Program Files (x86)/Steam/steamapps/common/The Finals/Engine/Plugins/Runtime/Nvidia/StreamlineCore/Binaries/ThirdParty/Win64"
 			property "framewarp.d3dPresent", "true"
 		}
 		// Like a normal install: no dev paths, so the jar's own fwbridge.dll and the Steam search are used.

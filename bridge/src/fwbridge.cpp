@@ -12,6 +12,30 @@
 #include <string>
 #include <thread>
 
+#include <sl.h>
+#include <sl_consts.h>
+#include <sl_dlss_g.h>
+#include <sl_pcl.h>
+#include <sl_reflex.h>
+
+// Streamline (DLSS Frame Generation) is sl.interposer.dll from the user's THE FINALS install, loaded at run time.
+// These definitions satisfy the headers' helpers (slDLSSGSetOptions and so on).
+static HMODULE g_sl;
+template <class F> static F* slFn(const char* name) { return reinterpret_cast<F*>(GetProcAddress(g_sl, name)); }
+extern "C" {
+sl::Result slInit(const sl::Preferences& p, uint64_t v) { return slFn<decltype(slInit)>("slInit")(p, v); }
+sl::Result slShutdown() { return slFn<decltype(slShutdown)>("slShutdown")(); }
+sl::Result slGetFeatureFunction(sl::Feature f, const char* n, void*& fn) { return slFn<decltype(slGetFeatureFunction)>("slGetFeatureFunction")(f, n, fn); }
+sl::Result slGetNewFrameToken(sl::FrameToken*& t, const uint32_t* i) { return slFn<decltype(slGetNewFrameToken)>("slGetNewFrameToken")(t, i); }
+sl::Result slSetTagForFrame(const sl::FrameToken& f, const sl::ViewportHandle& v, const sl::ResourceTag* r, uint32_t n, sl::CommandBuffer* c) {
+    return slFn<decltype(slSetTagForFrame)>("slSetTagForFrame")(f, v, r, n, c);
+}
+sl::Result slSetConstants(const sl::Constants& c, const sl::FrameToken& f, const sl::ViewportHandle& v) { return slFn<decltype(slSetConstants)>("slSetConstants")(c, f, v); }
+sl::Result slSetD3DDevice(void* d) { return slFn<decltype(slSetD3DDevice)>("slSetD3DDevice")(d); }
+sl::Result slUpgradeInterface(void** i) { return slFn<decltype(slUpgradeInterface)>("slUpgradeInterface")(i); }
+}
+static std::wstring g_slDir;
+
 using Microsoft::WRL::ComPtr;
 
 namespace {
@@ -59,6 +83,15 @@ struct Bridge {
     uint64_t presentSlotValue[kSlots] = {};
     unsigned presentFrame = 0;
     uint32_t presentW = 0, presentH = 0;
+
+    // Frame generation (FG2): inputs GL writes each frame, top-down rows like the present texture.
+    bool sl = false, fgOn = false, fgHasInputs = false;
+    ComPtr<ID3D12Device> slDevice;  // proxy, only to create the queue Streamline must see
+    sl::FrameToken* token = nullptr;
+    uint32_t frameIndex = 0;
+    ComPtr<ID3D12Resource> fgDepth, fgMvec, fgHudless;
+    HANDLE fgDepthHandle = nullptr, fgMvecHandle = nullptr, fgHudlessHandle = nullptr;
+    sl::DLSSGState fgState{};
 } *g;
 
 std::string g_status = "not initialised";
@@ -182,9 +215,46 @@ FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint
     g->adapter->GetDesc1(&ad);
     logf("[fwbridge] adapter: %ls", ad.Description);
 
+    if (!g_slDir.empty()) {
+        // shortcut: no signature check of sl.interposer.dll itself (Streamline checks its plugins); it comes from the
+        // user's own game install. Add WinVerifyTrust before a public release.
+        g_sl = LoadLibraryW((g_slDir + L"\\sl.interposer.dll").c_str());
+        if (!g_sl) logf("[fwbridge] no sl.interposer.dll in %ls: frame generation unavailable", g_slDir.c_str());
+    }
+    if (g_sl) {
+        static sl::Feature features[] = {sl::kFeatureReflex, sl::kFeaturePCL, sl::kFeatureDLSS_G};
+        static const wchar_t* paths[1];
+        paths[0] = g_slDir.c_str();
+        static std::wstring logs;
+        logs = logDir;
+        sl::Preferences pref{};
+        pref.pathsToPlugins = paths;
+        pref.numPathsToPlugins = 1;
+        pref.pathToLogsAndData = logs.c_str();
+        pref.featuresToLoad = features;
+        pref.numFeaturesToLoad = 3;
+        pref.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseManualHooking |
+                     sl::PreferenceFlags::eUseFrameBasedResourceTagging;  // no OTA downloads
+        pref.engine = sl::EngineType::eCustom;
+        pref.engineVersion = "framewarp";
+        pref.projectId = "6b1d2c3e-7f0a-4c55-9a1e-2f3b4c5d6e7f";
+        pref.renderAPI = sl::RenderAPI::eD3D12;
+        g->sl = slInit(pref, sl::kSDKVersion) == sl::Result::eOk;
+        if (!g->sl) logf("[fwbridge] slInit failed: frame generation unavailable");
+    }
     CHECK(D3D12CreateDevice(g->adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&g->device)), "D3D12 device");
     D3D12_COMMAND_QUEUE_DESC qd{D3D12_COMMAND_LIST_TYPE_DIRECT};
-    CHECK(g->device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g->queue)), "command queue");
+    if (g->sl) {
+        // Manual hooking: native device everywhere, except that the queue and swap chain come from proxies.
+        slSetD3DDevice(g->device.Get());
+        g->slDevice = g->device;
+        g->sl = slUpgradeInterface(reinterpret_cast<void**>(g->slDevice.GetAddressOf())) == sl::Result::eOk;
+        sl::ReflexOptions reflex{};
+        reflex.mode = sl::ReflexMode::eLowLatency;
+        if (g->sl) g->sl = slReflexSetOptions(reflex) == sl::Result::eOk;
+        logf("[fwbridge] Streamline %s", g->sl ? "ready (Reflex low latency)" : "failed");
+    }
+    CHECK((g->sl ? g->slDevice : g->device)->CreateCommandQueue(&qd, IID_PPV_ARGS(&g->queue)), "command queue");
     for (auto& a : g->alloc)
         CHECK(g->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "command allocator");
     CHECK(g->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g->alloc[0].Get(), nullptr, IID_PPV_ARGS(&g->list)), "command list");
@@ -299,6 +369,12 @@ FW_API uint64_t fw_latch_timeouts(void) {
     return g->timeouts;
 }
 
+void releaseFgInputs() {
+    for (HANDLE* h : {&g->fgDepthHandle, &g->fgMvecHandle, &g->fgHudlessHandle})
+        if (*h) { CloseHandle(*h); *h = nullptr; }
+    g->fgDepth.Reset(); g->fgMvec.Reset(); g->fgHudless.Reset();
+}
+
 int makePresentTexture(uint32_t w, uint32_t h, void** handle, uint64_t* size) {
     if (g->presentHandle) CloseHandle(g->presentHandle);
     g->presentHandle = nullptr;
@@ -325,6 +401,7 @@ FW_API int fw_present_init(void* hwnd, uint32_t width, uint32_t height, void** t
     sd.BufferCount = 3;
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     sd.Flags = g->tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    if (g->sl) CHECK(slUpgradeInterface(reinterpret_cast<void**>(factory.GetAddressOf())) == sl::Result::eOk ? S_OK : E_FAIL, "Streamline factory");
     ComPtr<IDXGISwapChain1> sc;
     CHECK(factory->CreateSwapChainForHwnd(g->queue.Get(), static_cast<HWND>(hwnd), &sd, nullptr, nullptr, &sc), "swap chain on the game window");
     factory->MakeWindowAssociation(static_cast<HWND>(hwnd), DXGI_MWA_NO_ALT_ENTER);  // GLFW owns fullscreen
@@ -355,6 +432,19 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
     D3D12_RESOURCE_BARRIER b[2];
     transition(g->presentTex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE, b[0]);
     transition(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST, b[1]);
+    if (g->sl && g->token && g->fgOn && g->fgHasInputs) {
+        // Streamline copies eOnlyValidNow inputs on this list, so GL may overwrite them once we signal.
+        sl::Extent ext{0, 0, g->presentW, g->presentH};
+        sl::Resource d(sl::ResourceType::eTex2d, g->fgDepth.Get(), D3D12_RESOURCE_STATE_COMMON);
+        sl::Resource m(sl::ResourceType::eTex2d, g->fgMvec.Get(), D3D12_RESOURCE_STATE_COMMON);
+        sl::Resource h(sl::ResourceType::eTex2d, g->fgHudless.Get(), D3D12_RESOURCE_STATE_COMMON);
+        sl::ResourceTag tags[] = {
+            {&d, sl::kBufferTypeDepth, sl::ResourceLifecycle::eOnlyValidNow, &ext},
+            {&m, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eOnlyValidNow, &ext},
+            {&h, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, &ext},
+        };
+        slSetTagForFrame(*g->token, sl::ViewportHandle(0u), tags, 3, g->presentList.Get());
+    }
     g->presentList->ResourceBarrier(2, b);
     g->presentList->CopyResource(back.Get(), g->presentTex.Get());
     for (auto& x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter);
@@ -362,12 +452,106 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
     CHECK(g->presentList->Close(), "present list close");
 
     g->queue->Wait(g->fence.Get(), waitValue);  // GL finished the frame
+    if (g->sl && g->token) slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *g->token);
     ID3D12CommandList* lists[] = {g->presentList.Get()};
     g->queue->ExecuteCommandLists(1, lists);
     g->queue->Signal(g->fence.Get(), signalValue);  // GL may write the present texture again
     g->presentSlotValue[slot] = g->lastSignal = signalValue;
+    if (g->sl && g->token) slPCLSetMarker(sl::PCLMarker::ePresentStart, *g->token);
     const HRESULT hr = g->swap->Present(syncInterval, syncInterval == 0 && g->tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    if (g->sl && g->token) {
+        slPCLSetMarker(sl::PCLMarker::ePresentEnd, *g->token);
+        sl::DLSSGState st{};
+        if (slDLSSGGetState(sl::ViewportHandle(0u), st, nullptr) == sl::Result::eOk) {
+            g->fgState.status = st.status;
+            g->fgState.numFramesActuallyPresented += st.numFramesActuallyPresented;
+        }
+        g->token = nullptr;
+    }
     return FAILED(hr) ? fail("Present", hr) : 0;
+}
+
+FW_API void fw_streamline_enable(const wchar_t* dir) { g_slDir = dir ? dir : L""; }
+
+FW_API int fw_fg_available(void) { return g && g->sl ? 1 : 0; }
+
+FW_API int fw_fg_inputs(uint32_t width, uint32_t height, FwFgInputs* out) {
+    if (!g || !g->sl) return fail("fw_fg_inputs without Streamline");
+    waitFor(g->lastSignal);
+    releaseFgInputs();
+    *out = {};
+    if (makeShared(DXGI_FORMAT_R32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, g->fgDepth, g->fgDepthHandle, out->depthSize, width, height) ||
+        makeShared(DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, g->fgMvec, g->fgMvecHandle, out->mvecSize, width, height) ||
+        makeShared(DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, g->fgHudless, g->fgHudlessHandle, out->hudlessSize, width, height))
+        return -1;
+    out->depth = g->fgDepthHandle;
+    out->mvec = g->fgMvecHandle;
+    out->hudless = g->fgHudlessHandle;
+    g->fgHasInputs = true;
+    return 0;
+}
+
+FW_API void fw_frame_begin(void) {
+    if (!g || !g->sl) return;
+    ++g->frameIndex;
+    if (slGetNewFrameToken(g->token, &g->frameIndex) != sl::Result::eOk) { g->token = nullptr; return; }
+    slReflexSleep(*g->token);
+    slPCLSetMarker(sl::PCLMarker::eSimulationStart, *g->token);
+}
+
+FW_API void fw_frame_render_start(void) {
+    if (!g || !g->token) return;
+    slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *g->token);
+    slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *g->token);
+}
+
+FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16], const float clipToPrevClip[16],
+                           const float prevClipToClip[16], const float up[3], const float right[3], const float fwd[3],
+                           float nearZ, float farZ, float fovY, float aspect, int reset) {
+    if (!g || !g->token) return 0;
+    auto m = [](const float* a) { sl::float4x4 r; memcpy(&r, a, sizeof(r)); return r; };
+    sl::Constants c{};
+    c.cameraViewToClip = m(viewToClip);
+    c.clipToCameraView = m(clipToView);
+    c.clipToLensClip = sl::float4x4{};
+    for (uint32_t i = 0; i < 4; ++i) c.clipToLensClip.setRow(i, sl::float4(i == 0, i == 1, i == 2, i == 3));
+    c.clipToPrevClip = m(clipToPrevClip);
+    c.prevClipToClip = m(prevClipToClip);
+    c.jitterOffset = {0, 0};
+    c.mvecScale = {1.f / g->presentW, 1.f / g->presentH};  // GL writes motion in pixels
+    c.cameraPinholeOffset = {0, 0};
+    c.cameraPos = {0, 0, 0};  // matrices are camera-relative
+    c.cameraUp = {up[0], up[1], up[2]};
+    c.cameraRight = {right[0], right[1], right[2]};
+    c.cameraFwd = {fwd[0], fwd[1], fwd[2]};
+    c.cameraNear = nearZ;
+    c.cameraFar = farZ;
+    c.cameraFOV = fovY;
+    c.cameraAspectRatio = aspect;
+    c.motionVectorsInvalidValue = 0;
+    c.depthInverted = sl::Boolean::eFalse;
+    c.cameraMotionIncluded = sl::Boolean::eTrue;
+    c.motionVectors3D = sl::Boolean::eFalse;
+    c.reset = reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+    return slSetConstants(c, *g->token, sl::ViewportHandle(0u)) == sl::Result::eOk ? 1 : 0;
+}
+
+FW_API int fw_fg_set(int on) {
+    if (!g || !g->sl) return 0;
+    sl::DLSSGOptions o{};
+    o.mode = on ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
+    o.numFramesToGenerate = 1;
+    o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;  // menus toggle it often
+    if (slDLSSGSetOptions(sl::ViewportHandle(0u), o) != sl::Result::eOk) return fail("DLSS-G options");
+    g->fgOn = on != 0;
+    return 0;
+}
+
+FW_API uint32_t fw_fg_state(uint32_t* presentedSinceLastCall) {
+    if (!g || !g->sl) return 0xFFFFFFFF;
+    *presentedSinceLastCall = g->fgState.numFramesActuallyPresented;
+    g->fgState.numFramesActuallyPresented = 0;
+    return static_cast<uint32_t>(g->fgState.status);
 }
 
 FW_API void fw_shutdown(void) {
@@ -380,8 +564,10 @@ FW_API void fw_shutdown(void) {
     }
     if (g->watchdog.joinable()) g->watchdog.join();
     waitFor(g->lastSignal);
+    releaseFgInputs();
     g->swap.Reset();
     if (g->presentHandle) CloseHandle(g->presentHandle);
+    if (g->sl) slShutdown();
     g->warp.shutdown();
     releaseTextures();
     if (g->fenceHandle) CloseHandle(g->fenceHandle);

@@ -1,6 +1,7 @@
 package dev.framewarp.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.framewarp.FrameGen;
 import dev.framewarp.FrameWarp;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -26,5 +27,12 @@ abstract class GameRendererMixin {
 			target = "Lnet/minecraft/util/profiling/ProfilerFiller;popPush(Ljava/lang/String;)V", args = "ldc=hand"))
 	private void framewarp$warp(CallbackInfo ci, @Local CameraRenderState cameraState) {
 		FrameWarp.onWorldDone(cameraState);
+	}
+
+	// Frame finished (world and hand), HUD not drawn yet: the HUD-less image frame generation wants.
+	@Inject(method = "render", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V"))
+	private void framewarp$beforeGui(CallbackInfo ci) {
+		FrameGen.onBeforeGui();
 	}
 }

@@ -58,6 +58,10 @@ public final class FrameWarp {
 
 	private FrameWarp() {}
 
+	static void projection(float[] out) {
+		System.arraycopy(proj, 0, out, 0, 16);
+	}
+
 	/** Projection the world was rendered with (bobbing included). */
 	public static void captureProjection(Matrix4f p) {
 		p.get(proj);
@@ -101,15 +105,16 @@ public final class FrameWarp {
 		Minecraft mc = Minecraft.getInstance();
 		pollToggle(mc);
 		if (broken) return;
-		if (!enabled) {
-			skipped++;  // counted so the log shows the frame rate with the warp off too
-			logEvery5s();
-			return;
-		}
 		try {
 			RenderTarget main = mc.getMainRenderTarget();
 			if (bridge == null) start();
 			if (main.width != width || main.height != height) resize(main.width, main.height);
+			FrameGen.onWorldDone(bridge, cam, main);
+			if (!enabled) {
+				skipped++;  // counted so the log shows the frame rate with the warp off too
+				logEvery5s();
+				return;
+			}
 
 			// Third person orbits the player, so a mouse turn is not a camera rotation there.
 			if (!mc.options.getCameraType().isFirstPerson()) {
@@ -124,7 +129,7 @@ public final class FrameWarp {
 			glCopyImageSubData(mainColor, GL_TEXTURE_2D, 0, 0, 0, 0, colorTex, GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
 			// With a shader pack the hand is already in the image; Iris keeps a depth copy without it.
 			int[] hand = IrisHook.handMaskDepthTextures();
-			copyDepthAndMask(mainDepth, hand != null ? hand[0] : mainDepth, hand != null ? hand[1] : mainDepth);
+			fullscreenPass(depthFbo, program, mainDepth, hand != null ? hand[0] : mainDepth, hand != null ? hand[1] : mainDepth);
 
 			long signal = fenceValue, done = fenceValue + 1;
 			fenceValue += 2;
@@ -206,8 +211,11 @@ public final class FrameWarp {
 		return v;
 	}
 
-	static int importForPresent(long handle, long size, int w, int h) {
-		return importTexture(handle, size, GL_RGBA8, w, h, -1);
+	/** Memory object of the last importShared call, for the caller to delete. */
+	static int lastMem;
+
+	static int importShared(long handle, long size, int format, int w, int h) {
+		return importTexture(handle, size, format, w, h, -1);
 	}
 
 	private static void start() {
@@ -229,6 +237,7 @@ public final class FrameWarp {
 			b.get(luid);
 		}
 		bridge = new Bridge(dll);
+		if (Present.ON) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
 		bridge.init(latewarpDir, FabricLoader.getInstance().getGameDir().resolve("framewarp"), luid);
 		semaphore = glGenSemaphoresEXT();
 		program = depthProgram();
@@ -276,7 +285,7 @@ public final class FrameWarp {
 		glTexStorageMem2DEXT(GL_TEXTURE_2D, 1, format, w, h, mem, 0);
 		glBindTexture(GL_TEXTURE_2D, prev);
 		if (slot >= 0) memObjects[slot] = mem;
-		else Present.mem = mem;
+		else lastMem = mem;
 		return tex;
 	}
 
@@ -284,7 +293,8 @@ public final class FrameWarp {
 	 * One fullscreen triangle writes the shared depth (R32F) and the no-warp mask (R8: 1 where the hand is, i.e. where
 	 * the depth with the hand differs from the depth without it). Restores all GL state it touches.
 	 */
-	private static void copyDepthAndMask(int mainDepth, int withHandDepth, int noHandDepth) {
+	/** Draws one fullscreen triangle with prog into fbo, textures on units 0-2, and restores the GL state it touched. */
+	static void fullscreenPass(int targetFbo, int prog0, int mainDepth, int withHandDepth, int noHandDepth) {
 		int fbo = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING), prog = glGetInteger(GL_CURRENT_PROGRAM), va = glGetInteger(GL_VERTEX_ARRAY_BINDING);
 		int unit = glGetInteger(GL_ACTIVE_TEXTURE);
 		int[] vp = new int[4];
@@ -303,14 +313,14 @@ public final class FrameWarp {
 		glActiveTexture(GL_TEXTURE0);
 		int tex0 = glGetInteger(GL_TEXTURE_BINDING_2D), sampler0 = glGetInteger(GL_SAMPLER_BINDING);
 
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depthFbo);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFbo);
 		glViewport(0, 0, width, height);
 		glDisable(GL_DEPTH_TEST);
 		glDisable(GL_BLEND);
 		glDisable(GL_CULL_FACE);
 		glDisable(GL_SCISSOR_TEST);
 		glColorMask(true, true, true, true);
-		glUseProgram(program);
+		glUseProgram(prog0);
 		glBindVertexArray(vao);
 		glBindTexture(GL_TEXTURE_2D, mainDepth);
 		glBindSampler(0, 0);
@@ -379,7 +389,7 @@ public final class FrameWarp {
 		return p;
 	}
 
-	private static int shader(int type, String src) {
+	static int shader(int type, String src) {
 		int s = glCreateShader(type);
 		glShaderSource(s, src);
 		glCompileShader(s);

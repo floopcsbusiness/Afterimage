@@ -51,6 +51,30 @@ FW_API int fw_present_resize(uint32_t width, uint32_t height, void** texHandle, 
 // GL signals waitValue after writing the texture; the bridge copies it to the back buffer, signals signalValue
 // (GL must wait for it before writing the texture again) and presents. syncInterval 0 = no vsync.
 FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInterval);
+// Frame generation (DLSS-G through Streamline). Call fw_streamline_enable before fw_init with the folder holding
+// sl.interposer.dll and its plugins; fw_fg_available says afterwards whether it came up.
+FW_API void fw_streamline_enable(const wchar_t* dir);
+FW_API int fw_fg_available(void);
+typedef struct FwFgInputs {
+    void* depth;    // R32F window depth, top-down rows
+    void* mvec;     // RG16F motion in pixels, from the pixel to where it was last frame, top-down rows
+    void* hudless;  // RGBA8 frame without the HUD, top-down rows
+    uint64_t depthSize, mvecSize, hudlessSize;
+} FwFgInputs;
+// (Re)creates the FG input textures at the present size. Returns 0 on success.
+FW_API int fw_fg_inputs(uint32_t width, uint32_t height, FwFgInputs* out);
+// Frame markers: start of a frame (Reflex sleep inside), and end of simulation / start of rendering.
+// The frame ends in fw_present, which also tags the inputs.
+FW_API void fw_frame_begin(void);
+FW_API void fw_frame_render_start(void);
+// Camera constants of this frame: row-major row-vector matrices (= JOML column-major bytes) in D3D clip space,
+// camera-relative. Returns 1 if accepted.
+FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16], const float clipToPrevClip[16],
+                           const float prevClipToClip[16], const float up[3], const float right[3], const float fwd[3],
+                           float nearZ, float farZ, float fovY, float aspect, int reset);
+FW_API int fw_fg_set(int on);
+// DLSS-G status (0 = ok, see sl::DLSSGStatus) and frames presented since the last call.
+FW_API uint32_t fw_fg_state(uint32_t* presentedSinceLastCall);
 FW_API void fw_shutdown(void);
 // Last error or state, for logging.
 FW_API const char* fw_status(void);

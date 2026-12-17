@@ -14,11 +14,14 @@ import static org.lwjgl.opengl.GL45C.*;
  * SwapBuffers, so DLSS Frame Generation can later sit in that present. Opt-in: -Dframewarp.d3dPresent=true.
  */
 public final class Present {
-	private static final boolean ON = Boolean.getBoolean("framewarp.d3dPresent");
-	private static final int[] LAYOUT = {GL_LAYOUT_GENERAL_EXT};
+	static final boolean ON = Boolean.getBoolean("framewarp.d3dPresent");
 	private static boolean active, failed;
 	private static int tex, readFbo, drawFbo, w, h;
-	static int mem;
+	private static int mem;
+
+	static boolean active() {
+		return active;
+	}
 
 	private Present() {}
 
@@ -39,13 +42,14 @@ public final class Present {
 			long signal = FrameWarp.nextFence();
 			int sem = FrameWarp.semaphore();
 			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal);
-			glSignalSemaphoreEXT(sem, new int[0], new int[]{tex}, LAYOUT);
+			int[] texs = FrameGen.withInputs(tex);
+			glSignalSemaphoreEXT(sem, new int[0], texs, layouts(texs.length));
 			glFlush();
 			if (!bridge.present(signal, signal + 1, mc.options.enableVsync().get() ? 1 : 0))
 				FrameWarp.LOG.warn("present failed: {}", bridge.status());
 			// GL work after this waits on the GPU until the bridge has copied the texture out.
 			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal + 1);
-			glWaitSemaphoreEXT(sem, new int[0], new int[]{tex}, LAYOUT);
+			glWaitSemaphoreEXT(sem, new int[0], texs, layouts(texs.length));
 			return true;
 		} catch (RuntimeException e) {
 			// shortcut: once the D3D12 swap chain owns the window GL presents no longer show; a failure after that
@@ -56,13 +60,20 @@ public final class Present {
 		}
 	}
 
+	private static int[] layouts(int n) {
+		int[] l = new int[n];
+		java.util.Arrays.fill(l, GL_LAYOUT_GENERAL_EXT);
+		return l;
+	}
+
 	private static void setup(Bridge bridge, Minecraft mc, int width, int height) {
 		glFinish();  // the old texture may still be in use
 		if (tex != 0) glDeleteTextures(tex);
 		if (mem != 0) glDeleteMemoryObjectsEXT(mem);
 		long hwnd = active ? 0 : GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().handle());
 		long[] t = bridge.presentTexture(hwnd, width, height);
-		tex = FrameWarp.importForPresent(t[0], t[1], width, height);
+		tex = FrameWarp.importShared(t[0], t[1], GL_RGBA8, width, height);
+		mem = FrameWarp.lastMem;
 		if (readFbo == 0) {
 			readFbo = glCreateFramebuffers();
 			drawFbo = glCreateFramebuffers();

@@ -20,6 +20,8 @@ final class Bridge {
 	record Shared(long color, long depth, long output, long colorSize, long depthSize, long outputSize, long fence, long mask, long maskSize) {}
 
 	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
+	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState;
+	private final MemorySegment fgOut = Arena.global().allocate(48), fgMats = Arena.global().allocate(JAVA_FLOAT, 64 + 9), fgPresented = Arena.global().allocate(JAVA_INT);
 	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
 	private final MemorySegment shared = Arena.global().allocate(72);
@@ -36,6 +38,15 @@ final class Bridge {
 		presentInit = l.downcallHandle(lib.findOrThrow("fw_present_init"), FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
 		presentResize = l.downcallHandle(lib.findOrThrow("fw_present_resize"), FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
 		present = l.downcallHandle(lib.findOrThrow("fw_present"), FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT));
+		slEnable = l.downcallHandle(lib.findOrThrow("fw_streamline_enable"), FunctionDescriptor.ofVoid(ADDRESS));
+		fgAvailable = l.downcallHandle(lib.findOrThrow("fw_fg_available"), FunctionDescriptor.of(JAVA_INT));
+		fgInputs = l.downcallHandle(lib.findOrThrow("fw_fg_inputs"), FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS));
+		frameBegin = l.downcallHandle(lib.findOrThrow("fw_frame_begin"), FunctionDescriptor.ofVoid());
+		frameRenderStart = l.downcallHandle(lib.findOrThrow("fw_frame_render_start"), FunctionDescriptor.ofVoid());
+		fgConstants = l.downcallHandle(lib.findOrThrow("fw_fg_constants"), FunctionDescriptor.of(JAVA_INT,
+				ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT, JAVA_INT));
+		fgSet = l.downcallHandle(lib.findOrThrow("fw_fg_set"), FunctionDescriptor.of(JAVA_INT, JAVA_INT));
+		fgState = l.downcallHandle(lib.findOrThrow("fw_fg_state"), FunctionDescriptor.of(JAVA_INT, ADDRESS));
 	}
 
 	String status() {
@@ -118,6 +129,81 @@ final class Bridge {
 	boolean present(long waitValue, long signalValue, int syncInterval) {
 		try {
 			return (int) present.invokeExact(waitValue, signalValue, syncInterval) == 0;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	void streamlineEnable(Path dir) {
+		try {
+			slEnable.invokeExact(wide(Arena.global(), dir));  // the bridge keeps a copy; global arena keeps it simple
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	boolean fgAvailable() {
+		try {
+			return (int) fgAvailable.invokeExact() == 1;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** {depth, mvec, hudless handles, then their sizes}. */
+	long[] fgInputs(int w, int h) {
+		try {
+			if ((int) fgInputs.invokeExact(w, h, fgOut) != 0) throw new IllegalStateException("fw_fg_inputs: " + status());
+		} catch (RuntimeException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+		long[] r = new long[6];
+		for (int i = 0; i < 6; i++) r[i] = fgOut.get(JAVA_LONG, i * 8L);
+		return r;
+	}
+
+	void frameBegin() {
+		try {
+			frameBegin.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	void frameRenderStart() {
+		try {
+			frameRenderStart.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** m: viewToClip, clipToView, clipToPrevClip, prevClipToClip (16 each), then up, right, fwd (3 each). */
+	boolean fgConstants(float[] m, float near, float far, float fov, float aspect, boolean reset) {
+		MemorySegment.copy(m, 0, fgMats, JAVA_FLOAT, 0, 73);
+		try {
+			return (int) fgConstants.invokeExact(fgMats, fgMats.asSlice(64), fgMats.asSlice(128), fgMats.asSlice(192),
+					fgMats.asSlice(256), fgMats.asSlice(268), fgMats.asSlice(280), near, far, fov, aspect, reset ? 1 : 0) == 1;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	boolean fgSet(boolean on) {
+		try {
+			return (int) fgSet.invokeExact(on ? 1 : 0) == 0;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** {DLSS-G status, frames presented since the last call}. */
+	int[] fgState() {
+		try {
+			int st = (int) fgState.invokeExact(fgPresented);
+			return new int[]{st, fgPresented.get(JAVA_INT, 0)};
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}
