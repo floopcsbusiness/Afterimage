@@ -20,7 +20,8 @@ import static org.lwjgl.opengl.GL45C.*;
  * tags them at present. F7 toggles. Needs the D3D12 present path (Present) and Streamline from THE FINALS.
  */
 public final class FrameGen {
-	private static boolean wanted = true, keyDown, active;
+	private static boolean keyDown, active;
+	private static int applied;  // frames generated per rendered frame as last sent to Streamline
 	private static int depthTex, mvecTex, hudlessTex, fbo, readFbo, program, w, h;
 	private static final int[] mems = new int[3];
 	private static final int[] EMPTY = {};
@@ -45,6 +46,17 @@ public final class FrameGen {
 		return active;
 	}
 
+	/** For the settings screen: whether frame generation can run, and the highest multiplier this GPU supports. */
+	static boolean available() {
+		Bridge b = FrameWarp.readyBridge();
+		return b != null && Present.active() && b.fgAvailable();
+	}
+
+	static int maxMultiplier() {
+		Bridge b = FrameWarp.readyBridge();
+		return b != null && b.fgAvailable() ? b.fgMax() + 1 : 2;
+	}
+
 	/** Present's texture plus the FG inputs, for the semaphore signal and wait. */
 	static int[] withInputs(int presentTex) {
 		return active && depthTex != 0 ? new int[]{presentTex, depthTex, mvecTex, hudlessTex} : new int[]{presentTex};
@@ -66,18 +78,21 @@ public final class FrameGen {
 		Minecraft mc = Minecraft.getInstance();
 		boolean down = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F7);
 		if (down && !keyDown) {
-			wanted = !wanted;
-			mc.gui.setOverlayMessage(Component.literal("Frame Generation: " + (!bridge.fgAvailable() ? "unavailable, see log" : wanted ? "on" : "off")), false);
+			Config.frameGen = !Config.frameGen;
+			Config.save();
+			mc.gui.setOverlayMessage(Component.literal("Frame Generation: " + (!bridge.fgAvailable() ? "unavailable, see log" : Config.frameGen ? Config.multiplier + "x" : "off")), false);
 		}
 		keyDown = down;
 
 		// DLSS-G must be off in menus (NVIDIA's rule); the HUD-less image would be wrong there anyway.
-		boolean want = wanted && Present.active() && bridge.fgAvailable() && mc.screen == null;
-		if (want != active) {
-			if (!bridge.fgSet(want)) FrameWarp.LOG.warn("frame generation switch failed: {}", bridge.status());
+		boolean want = Config.frameGen && Present.active() && bridge.fgAvailable() && mc.screen == null;
+		int frames = want ? Math.clamp(Config.multiplier - 1, 1, Math.max(1, bridge.fgMax())) : 0;
+		if (frames != applied) {
+			if (!bridge.fgSet(frames)) FrameWarp.LOG.warn("frame generation switch failed: {}", bridge.status());
+			applied = frames;
+			if (want != active) havePrev = false;
 			active = want;
-			havePrev = false;
-			FrameWarp.LOG.info("Frame Generation {}", want ? "on" : "off");
+			FrameWarp.LOG.info("Frame Generation {}", want ? (frames + 1) + "x" : "off");
 		}
 		updateStats(bridge);
 		if (!active) return;

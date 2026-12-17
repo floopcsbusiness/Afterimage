@@ -34,8 +34,7 @@ public final class FrameWarp {
 	static final Logger LOG = LoggerFactory.getLogger("framewarp");
 	private static final float DEG = (float) (Math.PI / 180.0);
 
-	private static boolean enabled = true, broken, toggleDown, overlayDown;
-	static boolean overlay = true;
+	private static boolean broken, toggleDown, overlayDown;
 	private static Bridge bridge;
 	private static int width, height;
 	private static int colorTex, depthTex, outputTex, maskTex, depthFbo, semaphore, program, vao;
@@ -110,7 +109,7 @@ public final class FrameWarp {
 			if (bridge == null) start();
 			if (main.width != width || main.height != height) resize(main.width, main.height);
 			FrameGen.onWorldDone(bridge, cam, main);
-			if (!enabled) {
+			if (!Config.warp) {
 				skipped++;  // counted so the log shows the frame rate with the warp off too
 				logEvery5s();
 				return;
@@ -166,18 +165,22 @@ public final class FrameWarp {
 	private static void pollToggle(Minecraft mc) {
 		boolean down = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F8);
 		if (down && !toggleDown) {
-			enabled = !enabled;
-			LOG.info("Frame Warp {}", enabled ? "on" : "off");
-			mc.gui.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : enabled ? "on" : "off")), false);
+			Config.warp = !Config.warp;
+			Config.save();
+			LOG.info("Frame Warp {}", Config.warp ? "on" : "off");
+			mc.gui.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : Config.warp ? "on" : "off")), false);
 		}
 		toggleDown = down;
 		boolean f9 = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F9);
-		if (f9 && !overlayDown) overlay = !overlay;
+		if (f9 && !overlayDown) {
+			Config.overlay = !Config.overlay;
+			Config.save();
+		}
 		overlayDown = f9;
 	}
 
 	static boolean enabled() {
-		return enabled && !broken;
+		return Config.warp && !broken;
 	}
 
 	private static void logEvery5s() {
@@ -186,7 +189,7 @@ public final class FrameWarp {
 		if (now - logStart < 5_000_000_000L) return;
 		long timeouts = bridge != null ? bridge.timeouts() : 0;
 		LOG.info("warp {}: {} fps, {} frames not warped, {} latched, {} released by the watchdog, avg late turn {} deg, input latency on {} ms / off {} ms",
-				enabled ? "on" : "off", (frames + skipped) / 5, skipped, latched, timeouts - lastTimeouts,
+				Config.warp ? "on" : "off", (frames + skipped) / 5, skipped, latched, timeouts - lastTimeouts,
 				String.format("%.3f", sumTurnDeg / Math.max(latched, 1)),
 				String.format("%.1f", LatencyMeter.latOn), String.format("%.1f", LatencyMeter.latOff));
 		lastTimeouts = timeouts;

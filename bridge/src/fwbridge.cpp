@@ -536,15 +536,22 @@ FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16
     return slSetConstants(c, *g->token, sl::ViewportHandle(0u)) == sl::Result::eOk ? 1 : 0;
 }
 
-FW_API int fw_fg_set(int on) {
+FW_API int fw_fg_set(int framesToGenerate) {
     if (!g || !g->sl) return 0;
+    const int on = framesToGenerate > 0;
     sl::DLSSGOptions o{};
     o.mode = on ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
-    o.numFramesToGenerate = 1;
+    o.numFramesToGenerate = on ? uint32_t(framesToGenerate) : 1u;
     o.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;  // menus toggle it often
     if (slDLSSGSetOptions(sl::ViewportHandle(0u), o) != sl::Result::eOk) return fail("DLSS-G options");
     g->fgOn = on != 0;
     return 0;
+}
+
+FW_API int fw_fg_max(void) {
+    if (!g || !g->sl) return 0;
+    sl::DLSSGState st{};
+    return slDLSSGGetState(sl::ViewportHandle(0u), st, nullptr) == sl::Result::eOk ? int(st.numFramesToGenerateMax) : 0;
 }
 
 FW_API uint32_t fw_fg_state(uint32_t* presentedSinceLastCall) {

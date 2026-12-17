@@ -14,7 +14,8 @@ import static org.lwjgl.opengl.GL45C.*;
  * SwapBuffers, so DLSS Frame Generation can later sit in that present. Opt-in: -Dframewarp.d3dPresent=true.
  */
 public final class Present {
-	static final boolean ON = Boolean.getBoolean("framewarp.d3dPresent");
+	// On by default (frame generation needs it); -Dframewarp.d3dPresent=false falls back to OpenGL presenting.
+	static final boolean ON = !"false".equals(System.getProperty("framewarp.d3dPresent"));
 	private static boolean active, failed;
 	private static int tex, readFbo, drawFbo, w, h;
 	private static int mem;

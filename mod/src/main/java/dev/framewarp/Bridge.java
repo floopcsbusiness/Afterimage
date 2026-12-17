@@ -20,7 +20,7 @@ final class Bridge {
 	record Shared(long color, long depth, long output, long colorSize, long depthSize, long outputSize, long fence, long mask, long maskSize) {}
 
 	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
-	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState;
+	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState, fgMax;
 	private final MemorySegment fgOut = Arena.global().allocate(48), fgMats = Arena.global().allocate(JAVA_FLOAT, 64 + 9), fgPresented = Arena.global().allocate(JAVA_INT);
 	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
@@ -46,6 +46,7 @@ final class Bridge {
 		fgConstants = l.downcallHandle(lib.findOrThrow("fw_fg_constants"), FunctionDescriptor.of(JAVA_INT,
 				ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT, JAVA_INT));
 		fgSet = l.downcallHandle(lib.findOrThrow("fw_fg_set"), FunctionDescriptor.of(JAVA_INT, JAVA_INT));
+		fgMax = l.downcallHandle(lib.findOrThrow("fw_fg_max"), FunctionDescriptor.of(JAVA_INT));
 		fgState = l.downcallHandle(lib.findOrThrow("fw_fg_state"), FunctionDescriptor.of(JAVA_INT, ADDRESS));
 	}
 
@@ -191,9 +192,19 @@ final class Bridge {
 		}
 	}
 
-	boolean fgSet(boolean on) {
+	/** framesToGenerate: 0 = off, 1 = 2x, 2 = 3x, 3 = 4x. */
+	boolean fgSet(int framesToGenerate) {
 		try {
-			return (int) fgSet.invokeExact(on ? 1 : 0) == 0;
+			return (int) fgSet.invokeExact(framesToGenerate) == 0;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** Most frames this GPU generates per rendered frame: 1 on RTX 40, more on RTX 50. */
+	int fgMax() {
+		try {
+			return (int) fgMax.invokeExact();
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}

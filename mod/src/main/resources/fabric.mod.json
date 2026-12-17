@@ -7,6 +7,9 @@
 	"license": "MIT",
 	"environment": "client",
 	"mixins": ["framewarp.mixins.json"],
+	"entrypoints": {
+		"modmenu": ["dev.framewarp.ModMenu"]
+	},
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.1.2",

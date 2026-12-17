@@ -14,6 +14,11 @@ dependencies {
 	// Iris: at compile time only for the few internals the warp needs with a shader pack on (see IrisHook).
 	compileOnly "maven.modrinth:iris:${project.iris_version}"
 	localRuntime "maven.modrinth:iris:${project.iris_version}"
+	// Mod Menu: the settings screen's entry point. Optional for players; in the dev client to test it.
+	compileOnly "maven.modrinth:modmenu:${project.modmenu_version}"
+	localRuntime "maven.modrinth:modmenu:${project.modmenu_version}"
+	localRuntime "maven.modrinth:fabric-api:${project.fabric_api_version}"
+	localRuntime "maven.modrinth:placeholder-api:${project.placeholder_api_version}"
 }
 
 processResources {

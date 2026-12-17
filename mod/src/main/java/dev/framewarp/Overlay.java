@@ -10,12 +10,12 @@ public final class Overlay {
 
 	public static void draw(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
-		if (!FrameWarp.overlay || mc.options.hideGui) return;
+		if (!Config.overlay || mc.options.hideGui) return;
 		Font font = mc.font;
 		double on = LatencyMeter.latOn, off = LatencyMeter.latOff;
 		String[] lines = {
 				String.format("Frame Warp %s  %.0f fps", FrameWarp.enabled() ? "ON" : "OFF", LatencyMeter.fps),
-				FrameGen.on() ? String.format("Frame Gen ON  %.0f fps shown%s", FrameGen.shownFps, FrameGen.status > 0 ? String.format("  status 0x%X", FrameGen.status) : "")
+				FrameGen.on() ? String.format("Frame Gen %dx  %.0f fps shown%s", Config.multiplier, FrameGen.shownFps, FrameGen.status > 0 ? String.format("  status 0x%X", FrameGen.status) : "")
 						: "Frame Gen OFF (F7)",
 				"Input latency (F8 to compare)",
 				String.format("  warp on:  %s", ms(on, LatencyMeter.worstOn)),
