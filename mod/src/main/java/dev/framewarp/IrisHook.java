@@ -1,6 +1,6 @@
 package dev.framewarp;
 
-import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.lang.reflect.Field;

@@ -1,6 +1,6 @@
 package dev.framewarp;
 
-import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
@@ -9,7 +9,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.lwjgl.glfw.GLFW;
 
 import static org.lwjgl.opengl.EXTMemoryObject.glDeleteMemoryObjectsEXT;
 import static org.lwjgl.opengl.GL45C.*;
@@ -32,7 +31,8 @@ public final class FrameGen {
 	private static final Matrix4f proj = new Matrix4f(), view = new Matrix4f(), t1 = new Matrix4f(), t2 = new Matrix4f();
 	private static final float[] proj16 = new float[16], consts = new float[73];
 	// GL clip (y up, z in [-1,1]) to D3D clip of the top-down image (y down, z in [0,1]).
-	private static final Matrix4f GL_TO_D3D = new Matrix4f().scale(1, -1, 0.5f).m32(0.5f);
+	private static final Matrix4f GL_TO_D3D = new Matrix4f().scale(1, -1, 1);  // 26.3 clip z is already 0..1 (reversed): only Y flips
+	// shortcut: assumes GL_ARB_clip_control (always on NVIDIA), revisit if this ever runs without it
 	private static final Matrix4f D3D_TO_GL = new Matrix4f(GL_TO_D3D).invert();
 
 	// Overlay numbers, refreshed once a second.
@@ -76,16 +76,16 @@ public final class FrameGen {
 
 	static void onWorldDone(Bridge bridge, CameraRenderState cam, RenderTarget main) {
 		Minecraft mc = Minecraft.getInstance();
-		boolean down = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F7);
+		boolean down = InputConstants.isKeyDown(InputConstants.KEY_F7);
 		if (down && !keyDown) {
 			Config.frameGen = !Config.frameGen;
 			Config.save();
-			mc.gui.setOverlayMessage(Component.literal("Frame Generation: " + (!bridge.fgAvailable() ? "unavailable, see log" : Config.frameGen ? Config.multiplier + "x" : "off")), false);
+			mc.gui.hud.setOverlayMessage(Component.literal("Frame Generation: " + (!bridge.fgAvailable() ? "unavailable, see log" : Config.frameGen ? Config.multiplier + "x" : "off")), false);
 		}
 		keyDown = down;
 
 		// DLSS-G must be off in menus (NVIDIA's rule); the HUD-less image would be wrong there anyway.
-		boolean want = Config.frameGen && Present.active() && bridge.fgAvailable() && mc.screen == null;
+		boolean want = Config.frameGen && Present.active() && bridge.fgAvailable() && mc.gui.screen() == null;
 		int frames = want ? Math.clamp(Config.multiplier - 1, 1, Math.max(1, bridge.fgMax())) : 0;
 		if (frames != applied) {
 			if (!bridge.fgSet(frames)) FrameWarp.LOG.warn("frame generation switch failed: {}", bridge.status());
@@ -130,7 +130,7 @@ public final class FrameGen {
 		putDir(camToWorld, 0, 1, 0, 64);
 		putDir(camToWorld, 1, 0, 0, 67);
 		putDir(camToWorld, 0, 0, -1, 70);
-		float near = proj.m32() / (proj.m22() - 1), far = proj.m32() / (proj.m22() + 1);
+		float near = proj.m32() / (proj.m22() + 1), far = proj.m32() / proj.m22();  // reversed-Z, 0..1
 		float fov = (float) (2 * Math.atan(1 / proj.m11())), aspect = proj.m11() / proj.m00();
 		bridge.fgConstants(consts, near, far, fov, aspect, reset);
 
@@ -143,7 +143,7 @@ public final class FrameGen {
 	/** Right before the GUI is drawn (GameRendererMixin): the frame without HUD, flipped to top-down rows. */
 	public static void onBeforeGui() {
 		if (!active || hudlessTex == 0) return;
-		RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 		if (main.width != w || main.height != h) return;
 		glNamedFramebufferTexture(readFbo, GL_COLOR_ATTACHMENT0, ((GlTexture) main.getColorTexture()).glId(), 0);
 		glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT2, hudlessTex, 0);
@@ -218,7 +218,7 @@ public final class FrameGen {
 				    float d = texelFetch(depthTex, src, 0).r;
 				    outDepth = vec4(d, 0.0, 0.0, 1.0);
 				    vec2 uv = (vec2(src) + 0.5) / vec2(size);
-				    vec4 prev = clipToPrev * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+				    vec4 prev = clipToPrev * vec4(uv * 2.0 - 1.0, d, 1.0);
 				    vec2 motion = prev.w > 0.0 ? ((prev.xy / prev.w) * 0.5 + 0.5 - uv) * vec2(size) : vec2(0.0);
 				    vec2 hsz = vec2(textureSize(withHandDepthTex, 0));
 				    ivec2 hsrc = ivec2((vec2(src) + 0.5 - hsz * 0.5) / handScale + hsz * 0.5);

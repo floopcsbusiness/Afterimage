@@ -10,7 +10,7 @@ public final class Overlay {
 
 	public static void draw(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
-		if (!Config.overlay || mc.options.hideGui) return;
+		if (!Config.overlay || mc.gui.hud.isHidden()) return;
 		Font font = mc.font;
 		double on = LatencyMeter.latOn, off = LatencyMeter.latOff;
 		String[] lines = {

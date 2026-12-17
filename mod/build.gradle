@@ -19,7 +19,8 @@ dependencies {
 	localRuntime "maven.modrinth:modmenu:${project.modmenu_version}"
 	localRuntime "maven.modrinth:fabric-api:${project.fabric_api_version}"
 	localRuntime "maven.modrinth:placeholder-api:${project.placeholder_api_version}"
-	localRuntime "maven.modrinth:voxy:${project.voxy_version}"  // dev only: Voxy 0.2.18-beta for 26.1.2, by version id (a 26.2 build shares the number)
+	// shortcut: Voxy 0.2.21 (26.3) refuses Iris 1.12+, and every 26.3 Sodium refuses older Iris; re-add when Voxy updates.
+	// localRuntime "maven.modrinth:voxy:${project.voxy_version}"
 	localRuntime "maven.modrinth:chunky:${project.chunky_version}"  // dev only: pregenerating chunks for Voxy tests
 }
 

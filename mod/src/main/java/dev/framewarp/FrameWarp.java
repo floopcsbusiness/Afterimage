@@ -1,6 +1,6 @@
 package dev.framewarp;
 
-import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.loader.api.FabricLoader;
@@ -9,7 +9,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
@@ -107,7 +106,7 @@ public final class FrameWarp {
 		pollToggle(mc);
 		if (broken) return;
 		try {
-			RenderTarget main = mc.getMainRenderTarget();
+			RenderTarget main = mc.gameRenderer.mainRenderTarget();
 			if (bridge == null) start();
 			if (main.width != width || main.height != height) resize(main.width, main.height);
 			warp(mc, cam, main);
@@ -174,15 +173,15 @@ public final class FrameWarp {
 	}
 
 	private static void pollToggle(Minecraft mc) {
-		boolean down = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F8);
+		boolean down = InputConstants.isKeyDown(InputConstants.KEY_F8);
 		if (down && !toggleDown) {
 			Config.warp = !Config.warp;
 			Config.save();
 			LOG.info("Frame Warp {}", Config.warp ? "on" : "off");
-			mc.gui.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : Config.warp ? "on" : "off")), false);
+			mc.gui.hud.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : Config.warp ? "on" : "off")), false);
 		}
 		toggleDown = down;
-		boolean f9 = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F9);
+		boolean f9 = InputConstants.isKeyDown(InputConstants.KEY_F9);
 		if (f9 && !overlayDown) {
 			Config.overlay = !Config.overlay;
 			Config.save();
@@ -241,7 +240,7 @@ public final class FrameWarp {
 			dll = Setup.bridgeDll();
 			latewarpDir = Setup.latewarpDir();
 		} catch (java.io.IOException e) {
-			Minecraft.getInstance().gui.setOverlayMessage(Component.literal("Frame Warp off: " + e.getMessage()), false);
+			Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp off: " + e.getMessage()), false);
 			throw new IllegalStateException(e.getMessage(), e);
 		}
 		byte[] luid = new byte[8];
@@ -257,7 +256,7 @@ public final class FrameWarp {
 		program = depthProgram();
 		vao = glGenVertexArrays();
 		LOG.info("Frame Warp ready (F8 toggles). Bridge: {}", bridge.status());
-		Minecraft.getInstance().gui.setOverlayMessage(Component.literal("Frame Warp: on (F8 toggles)"), false);
+		Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp: on (F8 toggles)"), false);
 	}
 
 	private static void resize(int w, int h) {

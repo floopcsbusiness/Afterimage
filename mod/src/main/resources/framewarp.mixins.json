@@ -8,7 +8,7 @@
 		"CameraMixin",
 		"FontAccessor",
 		"GameRendererMixin",
-		"GlDeviceMixin",
+		"GlSurfaceMixin",
 		"GuiMixin",
 		"GuiRendererMixin",
 		"MinecraftMixin"

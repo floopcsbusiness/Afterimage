@@ -1,8 +1,8 @@
 package dev.framewarp;
 
-import com.mojang.blaze3d.opengl.GlTexture;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.TextureFormat;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import dev.framewarp.mixin.BakedSheetGlyphAccessor;
 import dev.framewarp.mixin.FontAccessor;
 import net.minecraft.client.gui.Font;
@@ -14,7 +14,9 @@ import net.minecraft.util.StringDecomposer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.GuiItemAtlas;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFWImage;
+import org.lwjgl.sdl.SDLMouse;
+import org.lwjgl.sdl.SDLSurface;
+import org.lwjgl.sdl.SDL_Surface;
 import org.lwjgl.system.MemoryUtil;
 
 import java.awt.Color;
@@ -23,7 +25,6 @@ import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
-import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL45C.*;
 
 /**
@@ -67,11 +68,10 @@ public final class ItemCursor {
 
 	/** After the GUI was drawn: the atlas holds this frame's icons. */
 	public static void afterGui() {
-		long window = Minecraft.getInstance().getWindow().handle();
 		if (!seen) {
 			if (cursor != 0) {
-				glfwSetCursor(window, 0);
-				glfwDestroyCursor(cursor);
+				SDLMouse.SDL_SetCursor(SDLMouse.SDL_GetDefaultCursor());
+				SDLMouse.SDL_DestroyCursor(cursor);
 				cursor = 0;
 				shown = null;
 			}
@@ -82,8 +82,8 @@ public final class ItemCursor {
 		if (wanted != null && slot != null) {
 			long c = build(wanted, wantedCount, wantYOffset, slot);
 			if (c != 0) {
-				glfwSetCursor(window, c);
-				if (cursor != 0) glfwDestroyCursor(cursor);
+				SDLMouse.SDL_SetCursor(c);
+				if (cursor != 0) SDLMouse.SDL_DestroyCursor(cursor);
 				cursor = c;
 				shown = wanted;
 				shownCount = wantedCount;
@@ -92,7 +92,7 @@ public final class ItemCursor {
 		}
 		wanted = null;
 		slot = null;
-		if (cursor != 0) glfwSetCursor(window, cursor);  // every frame: Minecraft's own cursor changes replace it
+		if (cursor != 0) SDLMouse.SDL_SetCursor(cursor);  // every frame: Minecraft's own cursor changes replace it
 	}
 
 	/** The stack count in Minecraft's own font (resource packs included), where GuiGraphicsExtractor.itemDecorations puts it. */
@@ -119,7 +119,7 @@ public final class ItemCursor {
 		int tx0 = (int) Math.floor(Math.min(u0, u1) * tw), ty0 = (int) Math.floor(Math.min(v0, v1) * th);
 		int w = (int) Math.ceil(Math.max(u0, u1) * tw) - tx0, h = (int) Math.ceil(Math.max(v0, v1) * th) - ty0;
 		if (w <= 0 || h <= 0) return;
-		boolean red = tex.getFormat() == TextureFormat.RED8;  // plain fonts: coverage only, drawn white
+		boolean red = tex.getFormat() == GpuFormat.R8_UNORM;  // plain fonts: coverage only, drawn white
 		int bpp = red ? 1 : 4;
 		ByteBuffer px = MemoryUtil.memAlloc(w * h * bpp);
 		try {
@@ -196,14 +196,18 @@ public final class ItemCursor {
 		if (text != null) drawText(img, text, s);
 		g.dispose();
 		ByteBuffer rgba = MemoryUtil.memAlloc(size * size * 4);
-		try (GLFWImage image = GLFWImage.malloc()) {
+		try {
 			for (int i = 0; i < size * size; i++) {
 				int argb = img.getRGB(i % size, i / size);
 				rgba.put((byte) (argb >> 16)).put((byte) (argb >> 8)).put((byte) argb).put((byte) (argb >>> 24));
 			}
 			rgba.flip();
-			image.set(size, size, rgba);
-			return glfwCreateCursor(image, 8 * s, yOffset * s);  // the game puts the mouse 8 px right of and yOffset below the corner
+			// RGBA bytes, the format Minecraft's own window icon uses; SDL copies the pixels into the cursor.
+			SDL_Surface surface = SDLSurface.SDL_CreateSurfaceFrom(size, size, 376840196, rgba, size * 4);
+			if (surface == null) return 0;
+			long c = SDLMouse.SDL_CreateColorCursor(surface, 8 * s, yOffset * s);  // the game puts the mouse 8 px right of and yOffset below the corner
+			SDLSurface.SDL_DestroySurface(surface);
+			return c;
 		} finally {
 			MemoryUtil.memFree(rgba);
 		}

@@ -1,9 +1,10 @@
 package dev.framewarp;
 
-import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFWNativeWin32;
+import org.lwjgl.sdl.SDLProperties;
+import org.lwjgl.sdl.SDLVideo;
 
 import static org.lwjgl.opengl.EXTMemoryObject.glDeleteMemoryObjectsEXT;
 import static org.lwjgl.opengl.EXTSemaphore.*;
@@ -27,13 +28,13 @@ public final class Present {
 
 	private Present() {}
 
-	/** GlDevice.presentFrame. True if the frame was presented here and SwapBuffers must be skipped. */
+	/** GlSurface.blitFromTexture. True if the frame was presented here and the GL blit and swap must be skipped. */
 	public static boolean onPresentFrame() {
 		if (!ON || failed) return active;
 		Bridge bridge = FrameWarp.readyBridge();
 		if (bridge == null) return active;  // GL presents until the bridge is up (menus before the first world)
 		Minecraft mc = Minecraft.getInstance();
-		RenderTarget main = mc.getMainRenderTarget();
+		RenderTarget main = mc.gameRenderer.mainRenderTarget();
 		try {
 			if (main.width == 0 || main.height == 0) return active;  // minimized
 			if (!active || main.width != w || main.height != h) setup(bridge, mc, main.width, main.height);
@@ -52,7 +53,7 @@ public final class Present {
 			// GL work after this waits on the GPU until the bridge has copied the texture out.
 			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal + 1);
 			glWaitSemaphoreEXT(sem, new int[0], texs, layouts(texs.length));
-			// Without glfwSwapBuffers nothing stops the CPU racing ahead of the GPU: fast menu frames queued so much GPU
+			// Without SDL_GL_SwapWindow nothing stops the CPU racing ahead of the GPU: fast menu frames queued so much GPU
 			// work that closing a menu stalled up to 1.5 s and Streamline's fence waits timed out (crash). Stay 1 frame ahead.
 			long sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 			if (prevSync != 0) {
@@ -80,7 +81,7 @@ public final class Present {
 		glFinish();  // the old texture may still be in use
 		if (tex != 0) glDeleteTextures(tex);
 		if (mem != 0) glDeleteMemoryObjectsEXT(mem);
-		long hwnd = active ? 0 : GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().handle());
+		long hwnd = active ? 0 : SDLProperties.SDL_GetPointerProperty(SDLVideo.SDL_GetWindowProperties(mc.getWindow().handle()), SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
 		long[] t = bridge.presentTexture(hwnd, width, height);
 		tex = FrameWarp.importShared(t[0], t[1], GL_RGBA8, width, height);
 		mem = FrameWarp.lastMem;

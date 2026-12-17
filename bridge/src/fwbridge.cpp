@@ -111,10 +111,8 @@ int fail(const char* what, HRESULT hr = S_OK) {
 // array those are the same bytes, so only the clip-space rows change: y' = -y, z' = 0.5 z + 0.5 w.
 void toD3DProj(const float in[16], float out[16]) {
     memcpy(out, in, sizeof(float) * 16);
-    for (int c = 0; c < 4; ++c) {
-        out[c * 4 + 1] = -in[c * 4 + 1];
-        out[c * 4 + 2] = 0.5f * in[c * 4 + 2] + 0.5f * in[c * 4 + 3];
-    }
+    // MC 26.3 clip z is already 0..1 (reversed), so only Y flips.
+    for (int c = 0; c < 4; ++c) out[c * 4 + 1] = -in[c * 4 + 1];
 }
 
 void waitFor(uint64_t value) {
@@ -331,7 +329,7 @@ FW_API int fw_warp_begin(uint64_t waitValue, uint64_t signalValue, const float r
     in.noWarpMask = g->mask.Get();
     in.width = g->width;
     in.height = g->height;
-    in.depthInverted = false;
+    in.depthInverted = true;
     in.matrixBuffer = g->matBuf[slot].Get();  // read by the GPU when the warp runs, after fw_warp_latch wrote it
     const bool ok = g->warp.evaluate(g->list.Get(), in);
 
@@ -529,7 +527,7 @@ FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16
     c.cameraFOV = fovY;
     c.cameraAspectRatio = aspect;
     c.motionVectorsInvalidValue = 0;
-    c.depthInverted = sl::Boolean::eFalse;
+    c.depthInverted = sl::Boolean::eTrue;
     c.cameraMotionIncluded = sl::Boolean::eTrue;
     c.motionVectors3D = sl::Boolean::eFalse;
     c.reset = reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
