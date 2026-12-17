@@ -123,8 +123,7 @@ public final class ItemCursor {
 		int bpp = red ? 1 : 4;
 		ByteBuffer px = MemoryUtil.memAlloc(w * h * bpp);
 		try {
-			glPixelStorei(GL_PACK_ALIGNMENT, 1);
-			glGetTextureSubImage(((GlTexture) tex).glId(), 0, tx0, ty0, 0, w, h, 1, red ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE, px);
+			read(((GlTexture) tex).glId(), tx0, ty0, w, h, red ? GL_RED : GL_RGBA, px);
 			float left = (x + g.framewarp$left()) * s, right = (x + g.framewarp$right()) * s;
 			float top = (y + g.framewarp$up()) * s, bottom = (y + g.framewarp$down()) * s;
 			for (int py = Math.max(0, Math.round(top)); py < Math.min(img.getHeight(), Math.round(bottom)); py++) {
@@ -146,6 +145,23 @@ public final class ItemCursor {
 		}
 	}
 
+	/** Texture to CPU memory with default pack state; other mods (Voxy) leave a pack buffer bound or rows set. */
+	private static void read(int tex, int x, int y, int w, int h, int format, ByteBuffer out) {
+		int buffer = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING), align = glGetInteger(GL_PACK_ALIGNMENT),
+				rowLength = glGetInteger(GL_PACK_ROW_LENGTH), skipRows = glGetInteger(GL_PACK_SKIP_ROWS), skipPixels = glGetInteger(GL_PACK_SKIP_PIXELS);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+		glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+		glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+		glGetTextureSubImage(tex, 0, x, y, 0, w, h, 1, format, GL_UNSIGNED_BYTE, out);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+		glPixelStorei(GL_PACK_ALIGNMENT, align);
+		glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+		glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+		glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+	}
+
 	private static long build(ItemStack stack, String count, int yOffset, GuiItemAtlas.SlotView view) {
 		GpuTexture tex = view.textureView().texture();
 		int tw = tex.getWidth(0), th = tex.getHeight(0);
@@ -155,7 +171,7 @@ public final class ItemCursor {
 		ByteBuffer px = MemoryUtil.memAlloc(n * n * 4);
 		BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
 		try {
-			glGetTextureSubImage(((GlTexture) tex).glId(), 0, x0, y0, 0, n, n, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+			read(((GlTexture) tex).glId(), x0, y0, n, n, GL_RGBA, px);
 			for (int r = 0; r < n; r++) {
 				for (int c = 0; c < n; c++) {
 					int i = ((n - 1 - r) * n + c) * 4;  // GL rows run bottom-up
