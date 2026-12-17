@@ -4,6 +4,8 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"GameRendererMixin",
+		"GlDeviceMixin",
+		"GuiMixin",
 		"MinecraftMixin"
 	],
 	"injectors": {

@@ -101,6 +101,13 @@ Fix (2.3b): after recording the world, put a GL fence sync, and right before the
 
 Result, same heavy settings: warp on 54-60 fps, warp off 55-61 fps, so the cost is gone (was 60 -> 45). Watchdog released 0 frames while on (1 at a toggle), so SwapBuffers does not wait for the frame and the 2.3d risk did not happen. Late correction 1.0-2.5 deg per frame, about the same as the blocking version. User: same tighter feel as before.
 
+### 2.3f Measured input latency (2026-12-17)
+
+- LatencyMeter: input poll (runTick HEAD) to GPU completion of the displayed frame (GL timestamp query at GlDevice.presentFrame HEAD, GPU clock mapped to System.nanoTime once a second). Warp on uses the poll of the next frame, whose camera the warp latched. Excludes mouse/USB, the wait for the next poll and the display, which are the same either way.
+- Overlay top-right (F9 hides): fps, avg and worst latency per mode, saving. Also in the 5 s log line.
+- First run, Complementary Unbound, heavy settings, ~60-75 fps: warp off 36-48 ms, warp on 23-34 ms, about 12-14 ms saved (~30%), roughly one frame interval, which is what latching the next frame's camera should give.
+- Better Voxels (path traced) reported by the user to work well; not measured yet.
+
 ### 2.3 Late mouse sampling (the whole point)
 
 Done wrong, there is no latency win. Plan:

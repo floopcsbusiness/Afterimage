@@ -34,7 +34,8 @@ public final class FrameWarp {
 	static final Logger LOG = LoggerFactory.getLogger("framewarp");
 	private static final float DEG = (float) (Math.PI / 180.0);
 
-	private static boolean enabled = true, broken, toggleDown;
+	private static boolean enabled = true, broken, toggleDown, overlayDown;
+	static boolean overlay = true;
 	private static Bridge bridge;
 	private static int width, height;
 	private static int colorTex, depthTex, outputTex, maskTex, depthFbo, semaphore, program, vao;
@@ -69,6 +70,7 @@ public final class FrameWarp {
 	public static void onInputApplied() {
 		if (!pending) return;
 		pending = false;
+		boolean newer = false;
 		try {
 			Minecraft mc = Minecraft.getInstance();
 			var player = mc.player;
@@ -82,11 +84,15 @@ public final class FrameWarp {
 				tmp.set(pendingView).rotate(cameraRotation(pendingYRot, pendingXRot)).rotate(cameraRotation(yRot, xRot).conjugate());
 				tmp.get(targetView);
 				sumTurnDeg += Math.hypot(yRot - pendingYRot, xRot - pendingXRot);
+				newer = true;
 			}
 			if (bridge.latch(targetView, proj)) latched++;
+			else newer = false;  // the watchdog already released it with the old camera
 		} catch (RuntimeException e) {
 			broken = true;
 			LOG.error("Frame Warp disabled for this session", e);
+		} finally {
+			LatencyMeter.onLatched(newer);
 		}
 	}
 
@@ -129,6 +135,7 @@ public final class FrameWarp {
 			// Queue the warp without a camera. The GPU runs it once onInputApplied, at the start of the next frame,
 			// hands it the camera Minecraft computes from the newest mouse input. The CPU never waits here.
 			if (!bridge.begin(signal, done, renderedView, proj)) LOG.warn("warp failed: {}", bridge.status());
+			LatencyMeter.onWarpQueued();
 			pendingView.set(cam.viewRotationMatrix);
 			pendingYRot = cam.yRot;
 			pendingXRot = cam.xRot;
@@ -159,6 +166,13 @@ public final class FrameWarp {
 			mc.gui.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : enabled ? "on" : "off")), false);
 		}
 		toggleDown = down;
+		boolean f9 = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_F9);
+		if (f9 && !overlayDown) overlay = !overlay;
+		overlayDown = f9;
+	}
+
+	static boolean enabled() {
+		return enabled && !broken;
 	}
 
 	private static void logEvery5s() {
@@ -166,9 +180,10 @@ public final class FrameWarp {
 		if (logStart == 0) logStart = now;
 		if (now - logStart < 5_000_000_000L) return;
 		long timeouts = bridge != null ? bridge.timeouts() : 0;
-		LOG.info("warp {}: {} fps, {} frames not warped, {} latched, {} released by the watchdog, avg late turn {} deg",
+		LOG.info("warp {}: {} fps, {} frames not warped, {} latched, {} released by the watchdog, avg late turn {} deg, input latency on {} ms / off {} ms",
 				enabled ? "on" : "off", (frames + skipped) / 5, skipped, latched, timeouts - lastTimeouts,
-				String.format("%.3f", sumTurnDeg / Math.max(latched, 1)));
+				String.format("%.3f", sumTurnDeg / Math.max(latched, 1)),
+				String.format("%.1f", LatencyMeter.latOn), String.format("%.1f", LatencyMeter.latOff));
 		lastTimeouts = timeouts;
 		logStart = now;
 		frames = skipped = latched = 0;
