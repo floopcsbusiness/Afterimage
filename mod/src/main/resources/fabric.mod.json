@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "framewarp",
+	"version": "${version}",
+	"name": "Frame Warp",
+	"description": "NVIDIA Reflex 2 Frame Warp for Minecraft. Needs nvngx_latewarp.dll from your own THE FINALS install. Single player only.",
+	"license": "MIT",
+	"environment": "client",
+	"mixins": ["framewarp.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.1.2",
+		"java": ">=25"
+	}
+}

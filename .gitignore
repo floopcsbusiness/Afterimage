@@ -1,0 +1,14 @@
+# Third-party checkout (reflex2-warp-lab, MIT) with NVIDIA's NGX SDK and the Frame Warp DLL from THE FINALS.
+# NVIDIA's files must never be committed or shipped. See framewarp-bridge-design.md.
+warp-lab/
+nvngx_*.dll
+*.dll
+*.exe
+
+# Build output and logs
+bridge/build/
+bridge/bin/
+mod/.gradle/
+mod/build/
+mod/run/
+*.log

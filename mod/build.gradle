@@ -1,0 +1,45 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+repositories {
+	maven { url = 'https://api.modrinth.com/maven' }
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	// In the dev client only, so milestone 2 runs with Sodium like the real setup.
+	localRuntime "maven.modrinth:sodium:${project.sodium_version}"
+	// Iris: at compile time only for the few internals the warp needs with a shader pack on (see IrisHook).
+	compileOnly "maven.modrinth:iris:${project.iris_version}"
+	localRuntime "maven.modrinth:iris:${project.iris_version}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+// fwbridge.dll and the Frame Warp runtime are found at run time (see FrameWarp.start), never packed into the jar.
+loom {
+	runs {
+		client {
+			vmArg "--enable-native-access=ALL-UNNAMED"
+			property "framewarp.bridge", file("../bridge/bin/fwbridge.dll").absolutePath
+			property "framewarp.latewarpDir", file("../warp-lab/finals-reflex2").absolutePath
+		}
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
