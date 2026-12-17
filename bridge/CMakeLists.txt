@@ -20,3 +20,10 @@ target_link_libraries(fwbridge PRIVATE d3d12 dxgi "${NGX_DIR}/lib/Windows_x86_64
 add_executable(fwbridge_roundtrip test/roundtrip.cpp)
 target_include_directories(fwbridge_roundtrip PRIVATE src)
 target_link_libraries(fwbridge_roundtrip PRIVATE fwbridge opengl32 gdi32 user32)
+
+# FG0: DLSS Frame Generation through Streamline from the user's THE FINALS install (headers: public Streamline SDK).
+set(SL_DIR "${WARPLAB_DIR}/deps/Streamline")
+add_executable(fwbridge_fg0 test/fg0.cpp)
+target_include_directories(fwbridge_fg0 PRIVATE "${SL_DIR}/include")
+target_compile_definitions(fwbridge_fg0 PRIVATE UNICODE _UNICODE NOMINMAX)
+target_link_libraries(fwbridge_fg0 PRIVATE dxgi d3d12 user32)

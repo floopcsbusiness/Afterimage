@@ -177,3 +177,19 @@ Their documented lessons that apply here:
 - Their replay test found the warp covered about a third of a turn at draw-ahead 1.0, and called that prediction error, not latency reduction. Our milestone 2 latency log must separate the two: measure late-sample-to-present time, not how much the image moved.
 - Their `GetRawInputData` relay exists because they can't change the game. We can call Minecraft's own mouse code (section 2.3), and we know the exact sensitivity, so their learned radians-per-count is not needed.
 - RTSS and OBS can conflict with extra presents. Only relevant if we ever add generated frames.
+
+## 7. Native DLSS Frame Generation (plan, 2026-12-17)
+
+Goal: DLSS-G 2x the way games integrate it (Streamline, D3D12), with Frame Warp applied to every presented frame, generated ones included, so camera turns update at the output rate.
+
+What THE FINALS ships next to the warp DLL (StreamlineCore/.../Win64): `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll` + `nvngx_dlssg.dll`, `sl.reflex.dll`, `sl.pcl.dll`, `sl.latewarp.dll`. Same rule as before: load from the user's install, never ship. Headers: public Streamline SDK (MIT).
+
+Milestones, each with a pass/fail check:
+- FG0 standalone: a test app (like `roundtrip`) owns a D3D12 swap chain, loads Streamline from THE FINALS' folder, turns on Reflex + DLSS-G, presents a moving test scene. Pass: Streamline reports DLSS-G active and the present rate doubles. Risk to settle here: whether `slInit` accepts us without an NVIDIA-issued application id, and whether the plugins load from another folder.
+- FG1 present path: the bridge creates a D3D12 swap chain on Minecraft's window; GL no longer calls SwapBuffers, it hands the finished frame over as a shared texture. Pass: game looks and paces the same, FG off.
+- FG2 inputs: camera-only motion vectors from depth + matrices (same maths as the warp), depth, HUD-less colour (already captured), HUD drawn into its own texture with alpha, Reflex/PCL markers around sim, render and present. Pass: FG on, HUD does not ghost.
+- FG3 warp on generated frames: run the warp on each output frame with the newest camera (sl.latewarp or our wrapper). Pass: overlay latency for camera turns no worse than FG off.
+
+FG0 result (2026-12-17): PASS. `bridge/test/fg0.cpp` loads `sl.interposer.dll` from THE FINALS' folder at run time (headers only from the SDK), `EngineType::eCustom` + a project GUID, no NVIDIA application id. Streamline verified NVIDIA's signatures on the plugins, loaded the PRODUCTION Reflex, PCL and DLSS-G plugins, status 0x0. Trivial scene: FG off 1246 fps, FG on 605 rendered / 1181 presented = 1.95x. Not checked: how the generated frames look (only counted).
+
+Known limits: no per-object motion vectors (mobs, water, particles, leaves rely on optical flow and may smear); clicks and movement still get FG's delay; NVIDIA does not support FG + warp officially.
