@@ -197,3 +197,11 @@ FG1 result (2026-12-17): PASS. With `-Dframewarp.d3dPresent=true` (on in runClie
 FG2 result (2026-12-17): PASS. In game, Complementary Unbound: about 50-68 real fps, the overlay's shown fps doubled, user: "feels awesome". Streamline (manual hooking: native device, proxy queue and swap chain; frame-based tagging) gets depth, camera-only motion vectors from depth and last frame's camera (zero on the Iris hand mask), and the HUD-less image each frame, tagged eOnlyValidNow on the present list; Reflex low latency with PCL markers at runTick, after input, and around present. F7 toggles, off in menus. First run failed silently because `eUseFrameBasedResourceTagging` was missing (Streamline rejected every tag). Not done yet: HUD on its own layer, warping generated frames (FG3).
 
 Known limits: no per-object motion vectors (mobs, water, particles, leaves rely on optical flow and may smear); clicks and movement still get FG's delay; NVIDIA does not support FG + warp officially.
+
+### FG3 (shelved 2026-12-17, branch `experiment/fg3-warp-generated`)
+Tried warping every presented image, generated ones included: the bridge reads raw mouse input on its own thread and feeds Minecraft from it, and a hook on the native swap chain's Present warps each image to the newest input. What we learned:
+- DLSS-G presents from its own queue on its own thread. Work on the back buffer must go on that queue (caught from the native factory's CreateSwapChain call); on the game's queue it raced DLSS-G and reset the driver.
+- Windows keeps one raw-mouse target per process; GLFW takes it back on every cursor grab, so an own input thread must re-register.
+- Cameras matched to images by order were right (camera ~24-32 ms old, ~2 queued at real images), but the warp overshot on stops and juddered on slow turns; generated images were warped ~25% more than real ones. The camera assumed for a generated image (halfway between real frames) is unverified.
+- The HUD can only be masked on generated images (no HUD-free version exists), and Frame Warp leaves a dithered edge around masked areas: visible on the crosshair and hotbar.
+Verdict: worse than FG2 (frame generation plus the warp on real frames only), which stays the default. Revisit only with the HUD on its own layer and a frame-capture test that measures the generated images' camera.
