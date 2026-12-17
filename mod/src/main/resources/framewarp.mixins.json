@@ -3,9 +3,14 @@
 	"package": "dev.framewarp.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"AbstractContainerScreenMixin",
+		"BakedSheetGlyphAccessor",
+		"CameraMixin",
+		"FontAccessor",
 		"GameRendererMixin",
 		"GlDeviceMixin",
 		"GuiMixin",
+		"GuiRendererMixin",
 		"MinecraftMixin"
 	],
 	"injectors": {

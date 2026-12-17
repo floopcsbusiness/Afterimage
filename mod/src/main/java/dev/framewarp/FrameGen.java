@@ -113,9 +113,10 @@ public final class FrameGen {
 		}
 
 		// Motion vectors and depth, written top-down.
-		glProgramUniformMatrix4fv(program, glGetUniformLocation(program, "clipToPrev"), false, clipToPrev.get(new float[16]));
-		int mainDepth = ((GlTexture) main.getDepthTexture()).glId();
 		int[] hand = IrisHook.handMaskDepthTextures();
+		glProgramUniformMatrix4fv(program, glGetUniformLocation(program, "clipToPrev"), false, clipToPrev.get(new float[16]));
+		glProgramUniform1f(program, glGetUniformLocation(program, "handScale"), hand != null ? Overscan.scale() : 1);
+		int mainDepth = ((GlTexture) main.getDepthTexture()).glId();
 		FrameWarp.fullscreenPass(fbo, program, mainDepth, hand != null ? hand[0] : mainDepth, hand != null ? hand[1] : mainDepth);
 
 		// Constants in D3D clip space (row-vector bytes = JOML column-major bytes).
@@ -208,6 +209,7 @@ public final class FrameGen {
 				uniform sampler2D withHandDepthTex;
 				uniform sampler2D noHandDepthTex;
 				uniform mat4 clipToPrev;
+				uniform float handScale;  // Iris's hand depth copies are not cropped by overscan: map this pixel into them
 				layout(location = 0) out vec4 outDepth;
 				layout(location = 1) out vec4 outMotion;
 				void main() {
@@ -218,7 +220,9 @@ public final class FrameGen {
 				    vec2 uv = (vec2(src) + 0.5) / vec2(size);
 				    vec4 prev = clipToPrev * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
 				    vec2 motion = prev.w > 0.0 ? ((prev.xy / prev.w) * 0.5 + 0.5 - uv) * vec2(size) : vec2(0.0);
-				    bool hand = texelFetch(withHandDepthTex, src, 0).r != texelFetch(noHandDepthTex, src, 0).r;
+				    vec2 hsz = vec2(textureSize(withHandDepthTex, 0));
+				    ivec2 hsrc = ivec2((vec2(src) + 0.5 - hsz * 0.5) / handScale + hsz * 0.5);
+				    bool hand = texelFetch(withHandDepthTex, hsrc, 0).r != texelFetch(noHandDepthTex, hsrc, 0).r;
 				    outMotion = vec4(hand ? vec2(0.0) : vec2(motion.x, -motion.y), 0.0, 1.0);
 				}""");
 		int p = glCreateProgram();

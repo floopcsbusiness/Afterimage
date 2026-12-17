@@ -11,8 +11,9 @@ import java.util.Properties;
 
 /** Settings in config/framewarp.properties, shared with Setup's latewarpDir. Written whenever one changes. */
 public final class Config {
-	public static boolean warp = true, frameGen = true, overlay = true;
+	public static boolean warp = true, frameGen = true, overlay = true, itemCursor = true;
 	public static int multiplier = 2;  // frame generation: 2x, 3x or 4x
+	public static int overscan = 10;  // percent wider render behind the warp, 0 to 50
 
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("framewarp.properties");
 
@@ -27,6 +28,12 @@ public final class Config {
 		warp = Boolean.parseBoolean(p.getProperty("frameWarp", "true"));
 		frameGen = Boolean.parseBoolean(p.getProperty("frameGen", "true"));
 		overlay = Boolean.parseBoolean(p.getProperty("overlay", "true"));
+		itemCursor = Boolean.parseBoolean(p.getProperty("itemCursor", "true"));
+		try {
+			overscan = Math.clamp(Integer.parseInt(p.getProperty("overscan", "10")), 0, 50);
+		} catch (NumberFormatException e) {
+			overscan = 10;
+		}
 		try {
 			multiplier = Math.clamp(Integer.parseInt(p.getProperty("frameGenMultiplier", "2")), 2, 4);
 		} catch (NumberFormatException e) {
@@ -39,6 +46,8 @@ public final class Config {
 		p.setProperty("frameWarp", Boolean.toString(warp));
 		p.setProperty("frameGen", Boolean.toString(frameGen));
 		p.setProperty("overlay", Boolean.toString(overlay));
+		p.setProperty("itemCursor", Boolean.toString(itemCursor));
+		p.setProperty("overscan", Integer.toString(overscan));
 		p.setProperty("frameGenMultiplier", Integer.toString(multiplier));
 		try (Writer w = Files.newBufferedWriter(FILE)) {
 			p.store(w, "Frame Warp settings");

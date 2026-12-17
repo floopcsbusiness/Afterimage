@@ -48,6 +48,15 @@ public final class ConfigScreen extends Screen {
 				.withTooltip(v -> Tooltip.create(Component.literal("Frame rate and input latency in the top right corner. Hotkey F9.")))
 				.create(x, y + 48, 310, 20, Component.literal("Latency Overlay"), (b, v) -> set(() -> Config.overlay = v)));
 
+		addRenderableWidget(CycleButton.onOffBuilder(Config.itemCursor)
+				.withTooltip(v -> Tooltip.create(Component.literal("The item you carry in an inventory becomes your mouse cursor, so it follows the mouse without lag at any frame rate.")))
+				.create(x, y + 72, 310, 20, Component.literal("Item Cursor"), (b, v) -> set(() -> Config.itemCursor = v)));
+
+		addRenderableWidget(CycleButton.<Integer>builder(v -> Component.literal(v == 0 ? "Off" : v + "%"), Config.overscan)
+				.withValues(0, 5, 10, 15, 20, 25, 30, 40, 50)
+				.withTooltip(v -> Tooltip.create(Component.literal("Most extra view rendered on fast turns, so Frame Warp has real pixels at the screen edges. Scales with turn speed: none when still, so the image stays sharp. Higher: cleaner edges on the fastest flicks, softer during them.")))
+				.create(x, y + 96, 310, 20, Component.literal("Max Edge Overscan"), (b, v) -> set(() -> Config.overscan = v)));
+
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, height - 27, 200, 20).build());
 	}
 

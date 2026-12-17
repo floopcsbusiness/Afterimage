@@ -19,6 +19,7 @@ public final class Present {
 	private static boolean active, failed;
 	private static int tex, readFbo, drawFbo, w, h;
 	private static int mem;
+	private static long prevSync;
 
 	static boolean active() {
 		return active;
@@ -51,6 +52,14 @@ public final class Present {
 			// GL work after this waits on the GPU until the bridge has copied the texture out.
 			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal + 1);
 			glWaitSemaphoreEXT(sem, new int[0], texs, layouts(texs.length));
+			// Without glfwSwapBuffers nothing stops the CPU racing ahead of the GPU: fast menu frames queued so much GPU
+			// work that closing a menu stalled up to 1.5 s and Streamline's fence waits timed out (crash). Stay 1 frame ahead.
+			long sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+			if (prevSync != 0) {
+				glClientWaitSync(prevSync, GL_SYNC_FLUSH_COMMANDS_BIT, 1_000_000_000L);
+				glDeleteSync(prevSync);
+			}
+			prevSync = sync;
 			return true;
 		} catch (RuntimeException e) {
 			// shortcut: once the D3D12 swap chain owns the window GL presents no longer show; a failure after that

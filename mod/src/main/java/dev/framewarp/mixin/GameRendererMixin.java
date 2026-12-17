@@ -1,6 +1,7 @@
 package dev.framewarp.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.framewarp.ItemCursor;
 import dev.framewarp.FrameGen;
 import dev.framewarp.FrameWarp;
 import net.minecraft.client.renderer.GameRenderer;
@@ -34,5 +35,11 @@ abstract class GameRendererMixin {
 			target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V"))
 	private void framewarp$beforeGui(CallbackInfo ci) {
 		FrameGen.onBeforeGui();
+	}
+
+	@Inject(method = "render", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+			target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V"))
+	private void framewarp$afterGui(CallbackInfo ci) {
+		ItemCursor.afterGui();
 	}
 }

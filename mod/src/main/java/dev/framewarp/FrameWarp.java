@@ -59,6 +59,8 @@ public final class FrameWarp {
 
 	static void projection(float[] out) {
 		System.arraycopy(proj, 0, out, 0, 16);
+		out[0] *= Overscan.scale();  // the shown, cropped view: undo the overscan widening
+		out[5] *= Overscan.scale();
 	}
 
 	/** Projection the world was rendered with (bobbing included). */
@@ -108,7 +110,18 @@ public final class FrameWarp {
 			RenderTarget main = mc.getMainRenderTarget();
 			if (bridge == null) start();
 			if (main.width != width || main.height != height) resize(main.width, main.height);
+			warp(mc, cam, main);
+			// After the crop: frame generation sees the depth of the image that is shown.
+			if (Overscan.scale() != 1) Overscan.cropDepth(((GlTexture) main.getDepthTexture()).glId(), width, height);
 			FrameGen.onWorldDone(bridge, cam, main);
+		} catch (RuntimeException e) {
+			broken = true;
+			LOG.error("Frame Warp disabled for this session", e);
+		}
+	}
+
+	private static void warp(Minecraft mc, CameraRenderState cam, RenderTarget main) {
+		{
 			if (!Config.warp) {
 				skipped++;  // counted so the log shows the frame rate with the warp off too
 				logEvery5s();
@@ -147,13 +160,11 @@ public final class FrameWarp {
 
 			glSemaphoreParameterui64EXT(semaphore, GL_D3D12_FENCE_VALUE_EXT, done);
 			glWaitSemaphoreEXT(semaphore, new int[0], new int[]{colorTex, depthTex, outputTex, maskTex}, LAYOUTS);
-			glCopyImageSubData(outputTex, GL_TEXTURE_2D, 0, 0, 0, 0, mainColor, GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
+			if (Overscan.scale() != 1) Overscan.cropColor(outputTex, mainColor, width, height);
+			else glCopyImageSubData(outputTex, GL_TEXTURE_2D, 0, 0, 0, 0, mainColor, GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
 
 			frames++;
 			logEvery5s();
-		} catch (RuntimeException e) {
-			broken = true;
-			LOG.error("Frame Warp disabled for this session", e);
 		}
 	}
 
