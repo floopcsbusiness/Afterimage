@@ -192,4 +192,6 @@ Milestones, each with a pass/fail check:
 
 FG0 result (2026-12-17): PASS. `bridge/test/fg0.cpp` loads `sl.interposer.dll` from THE FINALS' folder at run time (headers only from the SDK), `EngineType::eCustom` + a project GUID, no NVIDIA application id. Streamline verified NVIDIA's signatures on the plugins, loaded the PRODUCTION Reflex, PCL and DLSS-G plugins, status 0x0. Trivial scene: FG off 1246 fps, FG on 605 rendered / 1181 presented = 1.95x. Not checked: how the generated frames look (only counted).
 
+FG1 result (2026-12-17): PASS. With `-Dframewarp.d3dPresent=true` (on in runClient) the bridge creates a flip-model swap chain on Minecraft's GLFW window at the first world frame; GL blits the finished frame (HUD included) upside down into a shared texture, the bridge copies it to the back buffer and presents; `GlDevice.presentFrame` is cancelled. User: looks and runs the same. Log: 55-84 fps, latency in the same range as GL present. The title screen before the first world still presents through GL. Not separately confirmed: resize, F11, vsync toggle.
+
 Known limits: no per-object motion vectors (mobs, water, particles, leaves rely on optical flow and may smear); clicks and movement still get FG's delay; NVIDIA does not support FG + warp officially.

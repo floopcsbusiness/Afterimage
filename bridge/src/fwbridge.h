@@ -43,6 +43,14 @@ FW_API int fw_warp_begin(uint64_t waitValue, uint64_t signalValue, const float r
 FW_API int fw_warp_latch(const float targetView[16], const float targetProj[16]);
 // How many warps the 50 ms watchdog had to release unwarped.
 FW_API uint64_t fw_latch_timeouts(void);
+// Presenting through D3D12 instead of GL. Creates a swap chain on the game window and a shared RGBA8 texture
+// (top-down rows) that GL blits its finished frame into; texHandle/texSize are for glImportMemoryWin32HandleEXT.
+FW_API int fw_present_init(void* hwnd, uint32_t width, uint32_t height, void** texHandle, uint64_t* texSize);
+// After the window size changed: resizes the swap chain and replaces the texture (the old handle is closed).
+FW_API int fw_present_resize(uint32_t width, uint32_t height, void** texHandle, uint64_t* texSize);
+// GL signals waitValue after writing the texture; the bridge copies it to the back buffer, signals signalValue
+// (GL must wait for it before writing the texture again) and presents. syncInterval 0 = no vsync.
+FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInterval);
 FW_API void fw_shutdown(void);
 // Last error or state, for logging.
 FW_API const char* fw_status(void);

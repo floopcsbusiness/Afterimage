@@ -1,0 +1,76 @@
+package dev.framewarp;
+
+import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFWNativeWin32;
+
+import static org.lwjgl.opengl.EXTMemoryObject.glDeleteMemoryObjectsEXT;
+import static org.lwjgl.opengl.EXTSemaphore.*;
+import static org.lwjgl.opengl.GL45C.*;
+
+/**
+ * FG1: shows Minecraft's finished frame (HUD included) through the bridge's D3D12 swap chain instead of GL's
+ * SwapBuffers, so DLSS Frame Generation can later sit in that present. Opt-in: -Dframewarp.d3dPresent=true.
+ */
+public final class Present {
+	private static final boolean ON = Boolean.getBoolean("framewarp.d3dPresent");
+	private static final int[] LAYOUT = {GL_LAYOUT_GENERAL_EXT};
+	private static boolean active, failed;
+	private static int tex, readFbo, drawFbo, w, h;
+	static int mem;
+
+	private Present() {}
+
+	/** GlDevice.presentFrame. True if the frame was presented here and SwapBuffers must be skipped. */
+	public static boolean onPresentFrame() {
+		if (!ON || failed) return active;
+		Bridge bridge = FrameWarp.readyBridge();
+		if (bridge == null) return active;  // GL presents until the bridge is up (menus before the first world)
+		Minecraft mc = Minecraft.getInstance();
+		RenderTarget main = mc.getMainRenderTarget();
+		try {
+			if (main.width == 0 || main.height == 0) return active;  // minimized
+			if (!active || main.width != w || main.height != h) setup(bridge, mc, main.width, main.height);
+
+			// Blit the finished frame into the shared texture, upside down: D3D reads rows top-down.
+			glNamedFramebufferTexture(readFbo, GL_COLOR_ATTACHMENT0, ((GlTexture) main.getColorTexture()).glId(), 0);
+			glBlitNamedFramebuffer(readFbo, drawFbo, 0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			long signal = FrameWarp.nextFence();
+			int sem = FrameWarp.semaphore();
+			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal);
+			glSignalSemaphoreEXT(sem, new int[0], new int[]{tex}, LAYOUT);
+			glFlush();
+			if (!bridge.present(signal, signal + 1, mc.options.enableVsync().get() ? 1 : 0))
+				FrameWarp.LOG.warn("present failed: {}", bridge.status());
+			// GL work after this waits on the GPU until the bridge has copied the texture out.
+			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal + 1);
+			glWaitSemaphoreEXT(sem, new int[0], new int[]{tex}, LAYOUT);
+			return true;
+		} catch (RuntimeException e) {
+			// shortcut: once the D3D12 swap chain owns the window GL presents no longer show; a failure after that
+			// leaves the window frozen. Recreating the GL window is the fix if this ever happens.
+			failed = true;
+			FrameWarp.LOG.error("D3D12 present disabled", e);
+			return active;
+		}
+	}
+
+	private static void setup(Bridge bridge, Minecraft mc, int width, int height) {
+		glFinish();  // the old texture may still be in use
+		if (tex != 0) glDeleteTextures(tex);
+		if (mem != 0) glDeleteMemoryObjectsEXT(mem);
+		long hwnd = active ? 0 : GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().handle());
+		long[] t = bridge.presentTexture(hwnd, width, height);
+		tex = FrameWarp.importForPresent(t[0], t[1], width, height);
+		if (readFbo == 0) {
+			readFbo = glCreateFramebuffers();
+			drawFbo = glCreateFramebuffers();
+		}
+		glNamedFramebufferTexture(drawFbo, GL_COLOR_ATTACHMENT0, tex, 0);
+		w = width;
+		h = height;
+		active = true;
+		FrameWarp.LOG.info("presenting through D3D12 at {}x{}", width, height);
+	}
+}

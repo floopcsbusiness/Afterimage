@@ -190,6 +190,26 @@ public final class FrameWarp {
 		sumTurnDeg = 0;
 	}
 
+	/** The bridge once the shared fence is imported into GL (the first warped frame), else null. */
+	static Bridge readyBridge() {
+		return !broken && width != 0 ? bridge : null;
+	}
+
+	static int semaphore() {
+		return semaphore;
+	}
+
+	/** Two fence values: GL signals the first, the bridge signals the second when done. */
+	static long nextFence() {
+		long v = fenceValue;
+		fenceValue += 2;
+		return v;
+	}
+
+	static int importForPresent(long handle, long size, int w, int h) {
+		return importTexture(handle, size, GL_RGBA8, w, h, -1);
+	}
+
 	private static void start() {
 		GLCapabilities caps = GL.getCapabilities();
 		if (!caps.GL_EXT_memory_object_win32 || !caps.GL_EXT_semaphore_win32 || !caps.GL_ARB_copy_image)
@@ -255,7 +275,8 @@ public final class FrameWarp {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_TILING_EXT, GL_OPTIMAL_TILING_EXT);
 		glTexStorageMem2DEXT(GL_TEXTURE_2D, 1, format, w, h, mem, 0);
 		glBindTexture(GL_TEXTURE_2D, prev);
-		memObjects[slot] = mem;
+		if (slot >= 0) memObjects[slot] = mem;
+		else Present.mem = mem;
 		return tex;
 	}
 

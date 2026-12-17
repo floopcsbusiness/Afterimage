@@ -19,7 +19,8 @@ final class Bridge {
 	/** Handles and sizes from fw_resize (FwShared). */
 	record Shared(long color, long depth, long output, long colorSize, long depthSize, long outputSize, long fence, long mask, long maskSize) {}
 
-	private final MethodHandle init, resize, begin, latch, timeouts, status;
+	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
+	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
 	private final MemorySegment shared = Arena.global().allocate(72);
 
@@ -32,6 +33,9 @@ final class Bridge {
 		latch = l.downcallHandle(lib.findOrThrow("fw_warp_latch"), FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
 		timeouts = l.downcallHandle(lib.findOrThrow("fw_latch_timeouts"), FunctionDescriptor.of(JAVA_LONG));
 		status = l.downcallHandle(lib.findOrThrow("fw_status"), FunctionDescriptor.of(ADDRESS));
+		presentInit = l.downcallHandle(lib.findOrThrow("fw_present_init"), FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
+		presentResize = l.downcallHandle(lib.findOrThrow("fw_present_resize"), FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS));
+		present = l.downcallHandle(lib.findOrThrow("fw_present"), FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_INT));
 	}
 
 	String status() {
@@ -92,6 +96,28 @@ final class Bridge {
 	long timeouts() {
 		try {
 			return (long) timeouts.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** Swap chain on the window (hwnd == 0: resize the existing one). Returns {texture handle, size}. */
+	long[] presentTexture(long hwnd, int w, int h) {
+		try {
+			int r = hwnd != 0 ? (int) presentInit.invokeExact(hwnd, w, h, presentOut, presentOut.asSlice(8))
+					: (int) presentResize.invokeExact(w, h, presentOut, presentOut.asSlice(8));
+			if (r != 0) throw new IllegalStateException("present setup: " + status());
+		} catch (RuntimeException e) {
+			throw e;
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+		return new long[]{presentOut.get(JAVA_LONG, 0), presentOut.get(JAVA_LONG, 8)};
+	}
+
+	boolean present(long waitValue, long signalValue, int syncInterval) {
+		try {
+			return (int) present.invokeExact(waitValue, signalValue, syncInterval) == 0;
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}

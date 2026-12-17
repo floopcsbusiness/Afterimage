@@ -48,6 +48,17 @@ struct Bridge {
     uint64_t pendingTicket = 0, timeouts = 0;
     std::chrono::steady_clock::time_point pendingSince;
     std::thread watchdog;
+
+    // Presenting through D3D12 (FG1): GL blits its finished frame, flipped to top-down rows, into presentTex.
+    ComPtr<IDXGISwapChain3> swap;
+    bool tearing = false;
+    ComPtr<ID3D12Resource> presentTex;
+    HANDLE presentHandle = nullptr;
+    ComPtr<ID3D12CommandAllocator> presentAlloc[kSlots];
+    ComPtr<ID3D12GraphicsCommandList> presentList;
+    uint64_t presentSlotValue[kSlots] = {};
+    unsigned presentFrame = 0;
+    uint32_t presentW = 0, presentH = 0;
 } *g;
 
 std::string g_status = "not initialised";
@@ -85,12 +96,13 @@ void releaseTextures() {
     g->color.Reset(); g->depth.Reset(); g->output.Reset(); g->mask.Reset();
 }
 
-int makeShared(DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags, ComPtr<ID3D12Resource>& res, HANDLE& handle, uint64_t& size) {
+int makeShared(DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags, ComPtr<ID3D12Resource>& res, HANDLE& handle, uint64_t& size,
+               uint32_t width = 0, uint32_t height = 0) {
     D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    desc.Width = g->width;
-    desc.Height = g->height;
+    desc.Width = width ? width : g->width;
+    desc.Height = height ? height : g->height;
     desc.DepthOrArraySize = 1;
     desc.MipLevels = 1;
     desc.Format = format;
@@ -287,6 +299,77 @@ FW_API uint64_t fw_latch_timeouts(void) {
     return g->timeouts;
 }
 
+int makePresentTexture(uint32_t w, uint32_t h, void** handle, uint64_t* size) {
+    if (g->presentHandle) CloseHandle(g->presentHandle);
+    g->presentHandle = nullptr;
+    g->presentTex.Reset();
+    if (makeShared(DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, g->presentTex, g->presentHandle, *size, w, h)) return -1;
+    g->presentW = w;
+    g->presentH = h;
+    *handle = g->presentHandle;
+    return 0;
+}
+
+FW_API int fw_present_init(void* hwnd, uint32_t width, uint32_t height, void** texHandle, uint64_t* texSize) {
+    if (!g || !g->device) return fail("fw_present_init before fw_init");
+    ComPtr<IDXGIFactory5> factory;
+    CHECK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "DXGI factory");
+    BOOL allow = FALSE;
+    g->tearing = SUCCEEDED(factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) && allow;
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Width = width;
+    sd.Height = height;
+    sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 3;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    sd.Flags = g->tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    ComPtr<IDXGISwapChain1> sc;
+    CHECK(factory->CreateSwapChainForHwnd(g->queue.Get(), static_cast<HWND>(hwnd), &sd, nullptr, nullptr, &sc), "swap chain on the game window");
+    factory->MakeWindowAssociation(static_cast<HWND>(hwnd), DXGI_MWA_NO_ALT_ENTER);  // GLFW owns fullscreen
+    CHECK(sc.As(&g->swap), "IDXGISwapChain3");
+    for (auto& a : g->presentAlloc)
+        CHECK(g->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "present allocator");
+    CHECK(g->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g->presentAlloc[0].Get(), nullptr, IID_PPV_ARGS(&g->presentList)), "present list");
+    g->presentList->Close();
+    logf("[fwbridge] presenting through D3D12, %ux%u, tearing %s", width, height, g->tearing ? "yes" : "no");
+    return makePresentTexture(width, height, texHandle, texSize);
+}
+
+FW_API int fw_present_resize(uint32_t width, uint32_t height, void** texHandle, uint64_t* texSize) {
+    if (!g || !g->swap) return fail("fw_present_resize before fw_present_init");
+    waitFor(g->lastSignal);  // no copy may still read the old texture or back buffers
+    CHECK(g->swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, g->tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0), "resize swap chain");
+    return makePresentTexture(width, height, texHandle, texSize);
+}
+
+FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInterval) {
+    if (!g || !g->swap) return fail("fw_present before fw_present_init");
+    const unsigned slot = g->presentFrame++ % kSlots;
+    waitFor(g->presentSlotValue[slot]);
+    CHECK(g->presentAlloc[slot]->Reset(), "present allocator reset");
+    CHECK(g->presentList->Reset(g->presentAlloc[slot].Get(), nullptr), "present list reset");
+    ComPtr<ID3D12Resource> back;
+    CHECK(g->swap->GetBuffer(g->swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "back buffer");
+    D3D12_RESOURCE_BARRIER b[2];
+    transition(g->presentTex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE, b[0]);
+    transition(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST, b[1]);
+    g->presentList->ResourceBarrier(2, b);
+    g->presentList->CopyResource(back.Get(), g->presentTex.Get());
+    for (auto& x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter);
+    g->presentList->ResourceBarrier(2, b);
+    CHECK(g->presentList->Close(), "present list close");
+
+    g->queue->Wait(g->fence.Get(), waitValue);  // GL finished the frame
+    ID3D12CommandList* lists[] = {g->presentList.Get()};
+    g->queue->ExecuteCommandLists(1, lists);
+    g->queue->Signal(g->fence.Get(), signalValue);  // GL may write the present texture again
+    g->presentSlotValue[slot] = g->lastSignal = signalValue;
+    const HRESULT hr = g->swap->Present(syncInterval, syncInterval == 0 && g->tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    return FAILED(hr) ? fail("Present", hr) : 0;
+}
+
 FW_API void fw_shutdown(void) {
     if (!g) return;
     {
@@ -297,6 +380,8 @@ FW_API void fw_shutdown(void) {
     }
     if (g->watchdog.joinable()) g->watchdog.join();
     waitFor(g->lastSignal);
+    g->swap.Reset();
+    if (g->presentHandle) CloseHandle(g->presentHandle);
     g->warp.shutdown();
     releaseTextures();
     if (g->fenceHandle) CloseHandle(g->fenceHandle);
