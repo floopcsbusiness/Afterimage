@@ -81,8 +81,9 @@ All settings are also in **Mods → Afterimage → Configure** (needs Mod Menu):
 
 ## Limits
 
+- **No Vulkan support.** Minecraft must use its OpenGL renderer (the default). Frame Warp and Frame Generation do not
+  work if Minecraft is switched to Vulkan in Video Settings.
 - Single player only. Do not use it on servers with anti-cheat.
-- Minecraft's OpenGL renderer only (the default). Switching Minecraft to Vulkan disables Afterimage.
 - Frame Warp corrects camera turns only. Clicks, movement and moving mobs are not warped.
 - On very fast turns the screen edges show older pixels with a dithered seam. Max Edge Overscan reduces this.
 - Voxy for 26.3 does not load alongside Iris 1.12 yet (a Voxy/Iris limit, not Afterimage's).
