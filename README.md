@@ -43,10 +43,9 @@ Older Sodium and Iris builds do not load together on 26.3. Use the versions abov
 
 ## Install
 
-1. Install THE FINALS from Steam.
-2. Create a Fabric 26.3 profile in your launcher (Modrinth App, Prism, the official launcher with Fabric, ...).
-3. Put `afterimage-<version>.jar` and the mods above into the profile's `mods` folder.
-4. Start the game. In the log you should see `Frame Warp ready` once you are in a world.
+1. Create a Fabric 26.3 profile in your launcher (Modrinth App, Prism, the official launcher with Fabric, ...).
+2. Put `afterimage-<version>.jar` and the mods above into the profile's `mods` folder.
+3. Start the game. In the log you should see `Frame Warp ready` once you are in a world.
 
 Download the jar from the [Releases](../../releases) page, or build it yourself (below).
 
