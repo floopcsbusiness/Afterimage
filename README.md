@@ -21,17 +21,6 @@ Afterimage is an unofficial community mod. It is not made by, affiliated with or
 | Java | 25 or newer |
 | OS | Windows 10 or 11 |
 | GPU | NVIDIA GeForce RTX. Frame Warp: RTX 20 series and newer. Frame Generation 2x: RTX 40 series and newer. 3x and 4x: RTX 50 series (tested on an RTX 5070). |
-| THE FINALS | Installed through Steam (free to play). See below. |
-
-### Why THE FINALS?
-
-NVIDIA has not released Frame Warp for general use. The runtime (`nvngx_latewarp.dll`) and the Streamline frame
-generation files ship with THE FINALS. **Afterimage never contains or distributes any NVIDIA file.** It loads them at run
-time from your own Steam install of THE FINALS. You only need the game installed; you do not need to play it.
-
-Afterimage finds THE FINALS in any of your Steam libraries, as long as Steam itself is installed in its default folder
-(`C:\Program Files (x86)\Steam`). Otherwise, set `latewarpDir` in
-`config/framewarp.properties` to the folder that contains `nvngx_latewarp.dll`, for example:
 
 ```
 latewarpDir=D:/SteamLibrary/steamapps/common/THE FINALS/Engine/Plugins/Runtime/Nvidia/StreamlineCore/Binaries/ThirdParty/Win64
