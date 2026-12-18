@@ -41,7 +41,11 @@ public final class Present {
 
 			// Blit the finished frame into the shared texture, upside down: D3D reads rows top-down.
 			glNamedFramebufferTexture(readFbo, GL_COLOR_ATTACHMENT0, ((GlTexture) main.getColorTexture()).glId(), 0);
+			// Blits obey scissor, and screens like Sodium's settings leave it on: the copy would keep stale pixels.
+			boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+			glDisable(GL_SCISSOR_TEST);
 			glBlitNamedFramebuffer(readFbo, drawFbo, 0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+			if (scissor) glEnable(GL_SCISSOR_TEST);
 			long signal = FrameWarp.nextFence();
 			int sem = FrameWarp.semaphore();
 			glSemaphoreParameterui64EXT(sem, org.lwjgl.opengl.EXTSemaphoreWin32.GL_D3D12_FENCE_VALUE_EXT, signal);

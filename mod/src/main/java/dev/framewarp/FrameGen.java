@@ -148,7 +148,11 @@ public final class FrameGen {
 		glNamedFramebufferTexture(readFbo, GL_COLOR_ATTACHMENT0, ((GlTexture) main.getColorTexture()).glId(), 0);
 		glNamedFramebufferTexture(fbo, GL_COLOR_ATTACHMENT2, hudlessTex, 0);
 		glNamedFramebufferDrawBuffer(fbo, GL_COLOR_ATTACHMENT2);
+		// Blits obey scissor, and screens like Sodium's settings leave it on: the copy would keep stale pixels.
+		boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+		glDisable(GL_SCISSOR_TEST);
 		glBlitNamedFramebuffer(readFbo, fbo, 0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		if (scissor) glEnable(GL_SCISSOR_TEST);
 		glNamedFramebufferDrawBuffers(fbo, new int[]{GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1});
 	}
 
