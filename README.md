@@ -20,7 +20,7 @@ Afterimage is an unofficial community mod. It is not made by, affiliated with or
 | Fabric Loader | 0.20.1 or newer |
 | Java | 25 or newer |
 | OS | Windows 10 or 11 |
-| GPU | NVIDIA GeForce RTX. Frame Warp: RTX 20 series and newer. Frame Generation 2x: RTX 40 series and newer. 3x and 4x: RTX 50 series. |
+| GPU | NVIDIA GeForce RTX. Frame Warp: RTX 20 series and newer. Frame Generation 2x: RTX 40 series and newer. 3x and 4x: RTX 50 series (tested on an RTX 5070). |
 | THE FINALS | Installed through Steam (free to play). See below. |
 
 ### Why THE FINALS?
@@ -72,7 +72,7 @@ Download the jar from the [Releases](../../releases) page, or build it yourself 
 All settings are also in **Mods → Afterimage → Configure** (needs Mod Menu):
 
 - **Frame Warp**: on/off.
-- **Frame Generation**: Off, 2x (3x/4x on RTX 50 series).
+- **Frame Generation**: Off, 2x, and 3x/4x on RTX 50 series (tested on an RTX 5070). The menu only offers what your GPU supports.
 - **Latency Overlay**: frame rate and measured input latency with the warp on and off.
 - **Item Cursor**: the item you carry in an inventory becomes the mouse cursor, so it follows the mouse with no lag at
   any frame rate.
