@@ -1,0 +1,6 @@
+{
+	"key.category.framewarp.main": "Afterimage",
+	"key.framewarp.frame_gen": "Toggle Frame Generation",
+	"key.framewarp.warp": "Toggle Frame Warp",
+	"key.framewarp.overlay": "Toggle Latency Overlay"
+}

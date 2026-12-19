@@ -18,6 +18,13 @@
 #include <sl_pcl.h>
 #include <sl_reflex.h>
 
+#include <ffx_api.h>
+#include <ffx_api_loader.h>
+#include <dx12/ffx_api_dx12.h>
+#include <ffx_framegeneration.h>
+#include <dx12/ffx_api_framegeneration_dx12.h>
+#include <ffx_antilag2_dx12.h>
+
 // Streamline (DLSS Frame Generation) is sl.interposer.dll from the user's THE FINALS install, loaded at run time.
 // These definitions satisfy the headers' helpers (slDLSSGSetOptions and so on).
 static HMODULE g_sl;
@@ -34,7 +41,7 @@ sl::Result slSetConstants(const sl::Constants& c, const sl::FrameToken& f, const
 sl::Result slSetD3DDevice(void* d) { return slFn<decltype(slSetD3DDevice)>("slSetD3DDevice")(d); }
 sl::Result slUpgradeInterface(void** i) { return slFn<decltype(slUpgradeInterface)>("slUpgradeInterface")(i); }
 }
-static std::wstring g_slDir;
+static std::wstring g_slDir, g_fsrDir;
 
 using Microsoft::WRL::ComPtr;
 
@@ -93,6 +100,20 @@ struct Bridge {
     ComPtr<ID3D12Resource> fgDepth, fgMvec, fgHudless;
     HANDLE fgDepthHandle = nullptr, fgMvecHandle = nullptr, fgHudlessHandle = nullptr;
     sl::DLSSGState fgState{};
+
+    // FSR 3.1 frame generation (AMD FidelityFX), when Streamline is not available. Same inputs as DLSS-G.
+    bool fsrLoaded = false, fsr = false;
+    ffxFunctions ffx{};
+    ffxContext fsrSwapCtx = nullptr, fsrFgCtx = nullptr;
+    uint64_t fsrFrameId = 0;
+    float fsrNear = 0.05f, fsrFar = 1000.f, fsrFov = 1.f, fsrUp[3] = {0, 1, 0}, fsrRight[3] = {1, 0, 0}, fsrFwd[3] = {0, 0, 1};
+    bool fsrReset = true;
+    uint32_t fsrPresented = 0;
+    std::chrono::steady_clock::time_point fsrLast = std::chrono::steady_clock::now();
+
+    // AMD Anti-Lag 2: needs AMD's driver (amdxc64.dll); Initialize fails harmlessly elsewhere.
+    AMD::AntiLag2DX12::Context antiLag{};
+    bool antiLag2 = false;
 } *g;
 
 std::string g_status = "not initialised";
@@ -256,6 +277,18 @@ FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint
         if (g->sl) g->sl = slReflexSetOptions(reflex) == sl::Result::eOk;
         logf("[fwbridge] Streamline %s", g->sl ? "ready (Reflex low latency)" : "failed");
     }
+    if (!g->sl && !g_fsrDir.empty()) {
+        // The loader opens the frame generation DLL by name; loading it first by full path makes that find our copy.
+        HMODULE fg = LoadLibraryW((g_fsrDir + L"\\amd_fidelityfx_framegeneration_dx12.dll").c_str());
+        HMODULE loader = fg ? LoadLibraryW((g_fsrDir + L"\\amd_fidelityfx_loader_dx12.dll").c_str()) : nullptr;
+        if (loader) {
+            ffxLoadFunctions(&g->ffx, loader);
+            g->fsrLoaded = g->ffx.CreateContext && g->ffx.Configure && g->ffx.Dispatch && g->ffx.DestroyContext;
+        }
+        logf("[fwbridge] FSR 3.1 frame generation %s (%ls)", g->fsrLoaded ? "loaded" : "unavailable: AMD DLLs not found", g_fsrDir.c_str());
+    }
+    g->antiLag2 = AMD::AntiLag2DX12::Initialize(&g->antiLag, g->device.Get()) == S_OK;
+    logf("[fwbridge] AMD Anti-Lag 2 %s", g->antiLag2 ? "active" : "not available (needs an AMD GPU and driver)");
     CHECK((g->sl ? g->slDevice : g->device)->CreateCommandQueue(&qd, IID_PPV_ARGS(&g->queue)), "command queue");
     for (auto& a : g->alloc)
         CHECK(g->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "command allocator");
@@ -377,6 +410,33 @@ void releaseFgInputs() {
     g->fgDepth.Reset(); g->fgMvec.Reset(); g->fgHudless.Reset();
 }
 
+// (Re)creates the FSR frame generation context for this display size. Returns true on success.
+bool createFsrFg(uint32_t w, uint32_t h) {
+    if (g->fsrFgCtx) { g->ffx.DestroyContext(&g->fsrFgCtx, nullptr); g->fsrFgCtx = nullptr; }
+    ffxCreateContextDescFrameGeneration fg{};
+    fg.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION;
+    fg.flags = FFX_FRAMEGENERATION_ENABLE_DEPTH_INVERTED;  // MC 26.3 is reversed-Z; its far plane is finite
+    fg.displaySize = {w, h};
+    fg.maxRenderSize = {w, h};
+    fg.backBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+    ffxCreateContextDescFrameGenerationHudless hud{};
+    hud.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_HUDLESS;
+    hud.hudlessBackBufferFormat = FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+    ffxCreateBackendDX12Desc be{};
+    be.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
+    be.device = g->device.Get();
+    ffxCreateContextDescFrameGenerationVersion ver{};
+    ver.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATION_VERSION;
+    ver.version = FFX_FRAMEGENERATION_VERSION;
+    fg.header.pNext = &hud.header;
+    hud.header.pNext = &be.header;
+    be.header.pNext = &ver.header;
+    const ffxReturnCode_t rc = g->ffx.CreateContext(&g->fsrFgCtx, &fg.header, nullptr);
+    if (rc != FFX_API_RETURN_OK) { logf("[fwbridge] FSR frame generation context failed (%u)", rc); g->fsrFgCtx = nullptr; return false; }
+    g->fsrReset = true;
+    return true;
+}
+
 int makePresentTexture(uint32_t w, uint32_t h, void** handle, uint64_t* size) {
     if (g->presentHandle) CloseHandle(g->presentHandle);
     g->presentHandle = nullptr;
@@ -404,15 +464,41 @@ FW_API int fw_present_init(void* hwnd, uint32_t width, uint32_t height, void** t
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     sd.Flags = g->tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     if (g->sl) CHECK(slUpgradeInterface(reinterpret_cast<void**>(factory.GetAddressOf())) == sl::Result::eOk ? S_OK : E_FAIL, "Streamline factory");
-    ComPtr<IDXGISwapChain1> sc;
-    CHECK(factory->CreateSwapChainForHwnd(g->queue.Get(), static_cast<HWND>(hwnd), &sd, nullptr, nullptr, &sc), "swap chain on the game window");
+    if (g->fsrLoaded) {
+        // FSR owns the swap chain like Streamline does: AMD's proxy presents the generated frames itself.
+        IDXGISwapChain4* swap4 = nullptr;
+        ffxCreateContextDescFrameGenerationSwapChainForHwndDX12 scd{};
+        scd.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_FOR_HWND_DX12;
+        scd.swapchain = &swap4;
+        scd.hwnd = static_cast<HWND>(hwnd);
+        scd.desc = &sd;
+        scd.dxgiFactory = factory.Get();
+        scd.gameQueue = g->queue.Get();
+        ffxCreateContextDescFrameGenerationSwapChainVersionDX12 ver{};
+        ver.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_FRAMEGENERATIONSWAPCHAIN_VERSION_DX12;
+        ver.version = FFX_FRAMEGENERATION_SWAPCHAIN_DX12_VERSION;
+        scd.header.pNext = &ver.header;
+        const ffxReturnCode_t rc = g->ffx.CreateContext(&g->fsrSwapCtx, &scd.header, nullptr);
+        if (rc == FFX_API_RETURN_OK && swap4) {
+            g->swap.Attach(swap4);
+            g->fsr = createFsrFg(width, height);
+        } else {
+            logf("[fwbridge] FSR swap chain failed (%u): presenting without frame generation", rc);
+            g->fsrSwapCtx = nullptr;
+        }
+    }
+    if (!g->swap) {
+        ComPtr<IDXGISwapChain1> sc;
+        CHECK(factory->CreateSwapChainForHwnd(g->queue.Get(), static_cast<HWND>(hwnd), &sd, nullptr, nullptr, &sc), "swap chain on the game window");
+        CHECK(sc.As(&g->swap), "IDXGISwapChain3");
+    }
     factory->MakeWindowAssociation(static_cast<HWND>(hwnd), DXGI_MWA_NO_ALT_ENTER);  // GLFW owns fullscreen
-    CHECK(sc.As(&g->swap), "IDXGISwapChain3");
     for (auto& a : g->presentAlloc)
         CHECK(g->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "present allocator");
     CHECK(g->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g->presentAlloc[0].Get(), nullptr, IID_PPV_ARGS(&g->presentList)), "present list");
     g->presentList->Close();
-    logf("[fwbridge] presenting through D3D12, %ux%u, tearing %s", width, height, g->tearing ? "yes" : "no");
+    logf("[fwbridge] presenting through D3D12, %ux%u, tearing %s, frame generation: %s", width, height, g->tearing ? "yes" : "no",
+         g->sl ? "DLSS-G" : g->fsr ? "FSR 3.1" : "none");
     return makePresentTexture(width, height, texHandle, texSize);
 }
 
@@ -420,6 +506,7 @@ FW_API int fw_present_resize(uint32_t width, uint32_t height, void** texHandle, 
     if (!g || !g->swap) return fail("fw_present_resize before fw_present_init");
     waitFor(g->lastSignal);  // no copy may still read the old texture or back buffers
     CHECK(g->swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, g->tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0), "resize swap chain");
+    if (g->fsr) g->fsr = createFsrFg(width, height);
     return makePresentTexture(width, height, texHandle, texSize);
 }
 
@@ -447,6 +534,47 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
         };
         slSetTagForFrame(*g->token, sl::ViewportHandle(0u), tags, 3, g->presentList.Get());
     }
+    if (g->fsr) {
+        const bool on = g->fgOn && g->fgHasInputs;
+        const auto now = std::chrono::steady_clock::now();
+        const float dtMs = std::chrono::duration<float, std::milli>(now - g->fsrLast).count();
+        g->fsrLast = now;
+        ffxConfigureDescFrameGeneration cfg{};
+        cfg.header.type = FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
+        cfg.swapChain = g->swap.Get();
+        cfg.frameGenerationEnabled = on;
+        cfg.frameGenerationCallback = [](ffxDispatchDescFrameGeneration* p, void* ctx) -> ffxReturnCode_t {
+            return g->ffx.Dispatch(static_cast<ffxContext*>(ctx), &p->header);
+        };
+        cfg.frameGenerationCallbackUserContext = &g->fsrFgCtx;
+        if (on) cfg.HUDLessColor = ffxApiGetResourceDX12(g->fgHudless.Get(), FFX_API_RESOURCE_STATE_COMMON);
+        cfg.generationRect = {0, 0, int32_t(g->presentW), int32_t(g->presentH)};
+        cfg.frameID = ++g->fsrFrameId;
+        if (g->ffx.Configure(&g->fsrFgCtx, &cfg.header) != FFX_API_RETURN_OK) logf("[fwbridge] FSR configure failed");
+        if (on) {
+            ffxDispatchDescFrameGenerationPrepareV2 prep{};
+            prep.header.type = FFX_API_DISPATCH_DESC_TYPE_FRAMEGENERATION_PREPARE_V2;
+            prep.frameID = g->fsrFrameId;
+            prep.commandList = g->presentList.Get();
+            prep.renderSize = {g->presentW, g->presentH};
+            prep.jitterOffset = {0, 0};
+            prep.motionVectorScale = {1, 1};  // GL writes motion in pixels, current to previous, top-down like FSR wants
+            prep.frameTimeDelta = dtMs;
+            prep.reset = g->fsrReset;
+            prep.cameraNear = g->fsrNear;
+            prep.cameraFar = g->fsrFar;
+            prep.cameraFovAngleVertical = g->fsrFov;
+            prep.viewSpaceToMetersFactor = 1.f;  // a block is a meter
+            prep.depth = ffxApiGetResourceDX12(g->fgDepth.Get(), FFX_API_RESOURCE_STATE_COMMON);
+            prep.motionVectors = ffxApiGetResourceDX12(g->fgMvec.Get(), FFX_API_RESOURCE_STATE_COMMON);
+            memcpy(prep.cameraUp, g->fsrUp, sizeof(prep.cameraUp));
+            memcpy(prep.cameraRight, g->fsrRight, sizeof(prep.cameraRight));
+            memcpy(prep.cameraForward, g->fsrFwd, sizeof(prep.cameraForward));  // camera-relative: position stays 0
+            if (g->ffx.Dispatch(&g->fsrFgCtx, &prep.header) != FFX_API_RETURN_OK) logf("[fwbridge] FSR prepare failed");
+            g->fsrReset = false;
+        }
+        g->fsrPresented += on ? 2 : 1;  // shortcut: assumes FSR showed every generated frame; ask FFX if the overlay must be exact
+    }
     g->presentList->ResourceBarrier(2, b);
     g->presentList->CopyResource(back.Get(), g->presentTex.Get());
     for (auto& x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter);
@@ -460,6 +588,15 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
     g->queue->Signal(g->fence.Get(), signalValue);  // GL may write the present texture again
     g->presentSlotValue[slot] = g->lastSignal = signalValue;
     if (g->sl && g->token) slPCLSetMarker(sl::PCLMarker::ePresentStart, *g->token);
+    if (g->antiLag2) {
+        if (g->fsr) {
+            // AMD's FSR swap chain tells Anti-Lag 2 which presented frames are generated, given the context this way.
+            static const GUID IID_IFfxAntiLag2Data = {0x5083ae5b, 0x8070, 0x4fca, {0x8e, 0xe5, 0x35, 0x82, 0xdd, 0x36, 0x7d, 0x13}};
+            struct { AMD::AntiLag2DX12::Context* context; bool enabled; } data{&g->antiLag, true};
+            g->swap->SetPrivateData(IID_IFfxAntiLag2Data, sizeof(data), &data);
+        }
+        AMD::AntiLag2DX12::MarkEndOfFrameRendering(&g->antiLag);
+    }
     const HRESULT hr = g->swap->Present(syncInterval, syncInterval == 0 && g->tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
     if (g->sl && g->token) {
         slPCLSetMarker(sl::PCLMarker::ePresentEnd, *g->token);
@@ -475,10 +612,16 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
 
 FW_API void fw_streamline_enable(const wchar_t* dir) { g_slDir = dir ? dir : L""; }
 
-FW_API int fw_fg_available(void) { return g && g->sl ? 1 : 0; }
+FW_API int fw_fg_available(void) { return g && (g->sl || g->fsr) ? 1 : 0; }
+
+FW_API void fw_fsr_enable(const wchar_t* dir) { g_fsrDir = dir ? dir : L""; }
+
+FW_API int fw_fg_backend(void) { return !g ? 0 : g->sl ? 1 : g->fsr ? 2 : 0; }
+
+FW_API int fw_antilag2(void) { return g && g->antiLag2 ? 1 : 0; }
 
 FW_API int fw_fg_inputs(uint32_t width, uint32_t height, FwFgInputs* out) {
-    if (!g || !g->sl) return fail("fw_fg_inputs without Streamline");
+    if (!g || !(g->sl || g->fsr)) return fail("fw_fg_inputs without frame generation");
     waitFor(g->lastSignal);
     releaseFgInputs();
     *out = {};
@@ -494,6 +637,7 @@ FW_API int fw_fg_inputs(uint32_t width, uint32_t height, FwFgInputs* out) {
 }
 
 FW_API void fw_frame_begin(void) {
+    if (g && g->antiLag2) AMD::AntiLag2DX12::Update(&g->antiLag, true, 0);  // just before Minecraft reads input
     if (!g || !g->sl) return;
     ++g->frameIndex;
     if (slGetNewFrameToken(g->token, &g->frameIndex) != sl::Result::eOk) { g->token = nullptr; return; }
@@ -510,6 +654,12 @@ FW_API void fw_frame_render_start(void) {
 FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16], const float clipToPrevClip[16],
                            const float prevClipToClip[16], const float up[3], const float right[3], const float fwd[3],
                            float nearZ, float farZ, float fovY, float aspect, int reset) {
+    if (g && g->fsr) {
+        g->fsrNear = nearZ; g->fsrFar = farZ; g->fsrFov = fovY;
+        memcpy(g->fsrUp, up, sizeof(g->fsrUp)); memcpy(g->fsrRight, right, sizeof(g->fsrRight)); memcpy(g->fsrFwd, fwd, sizeof(g->fsrFwd));
+        if (reset) g->fsrReset = true;
+        return 1;
+    }
     if (!g || !g->token) return 0;
     auto m = [](const float* a) { sl::float4x4 r; memcpy(&r, a, sizeof(r)); return r; };
     sl::Constants c{};
@@ -539,6 +689,11 @@ FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16
 }
 
 FW_API int fw_fg_set(int framesToGenerate) {
+    if (g && g->fsr) {
+        if (framesToGenerate > 0 && !g->fgOn) g->fsrReset = true;  // no stale history after menus
+        g->fgOn = framesToGenerate > 0;  // FSR 3.1 generates one frame: 2x only
+        return 0;
+    }
     if (!g || !g->sl) return 0;
     const int on = framesToGenerate > 0;
     sl::DLSSGOptions o{};
@@ -551,12 +706,18 @@ FW_API int fw_fg_set(int framesToGenerate) {
 }
 
 FW_API int fw_fg_max(void) {
+    if (g && g->fsr) return 1;
     if (!g || !g->sl) return 0;
     sl::DLSSGState st{};
     return slDLSSGGetState(sl::ViewportHandle(0u), st, nullptr) == sl::Result::eOk ? int(st.numFramesToGenerateMax) : 0;
 }
 
 FW_API uint32_t fw_fg_state(uint32_t* presentedSinceLastCall) {
+    if (g && g->fsr) {
+        *presentedSinceLastCall = g->fsrPresented;
+        g->fsrPresented = 0;
+        return 0;
+    }
     if (!g || !g->sl) return 0xFFFFFFFF;
     *presentedSinceLastCall = g->fgState.numFramesActuallyPresented;
     g->fgState.numFramesActuallyPresented = 0;
@@ -574,7 +735,10 @@ FW_API void fw_shutdown(void) {
     if (g->watchdog.joinable()) g->watchdog.join();
     waitFor(g->lastSignal);
     releaseFgInputs();
+    if (g->fsrFgCtx) g->ffx.DestroyContext(&g->fsrFgCtx, nullptr);
     g->swap.Reset();
+    if (g->fsrSwapCtx) g->ffx.DestroyContext(&g->fsrSwapCtx, nullptr);
+    if (g->antiLag2) AMD::AntiLag2DX12::DeInitialize(&g->antiLag);
     if (g->presentHandle) CloseHandle(g->presentHandle);
     if (g->sl) slShutdown();
     g->warp.shutdown();

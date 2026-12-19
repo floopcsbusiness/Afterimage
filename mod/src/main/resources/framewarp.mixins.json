@@ -11,7 +11,8 @@
 		"GlSurfaceMixin",
 		"GuiMixin",
 		"GuiRendererMixin",
-		"MinecraftMixin"
+		"MinecraftMixin",
+		"OptionsMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

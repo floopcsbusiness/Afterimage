@@ -245,14 +245,14 @@ public final class FrameWarp {
 			b.get(luid);
 		}
 		bridge = new Bridge(dll);
-		if (Present.ON) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
+		if (Present.ON && !Config.forceFsr) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
+		if (Present.ON) bridge.fsrEnable(dll.getParent());  // AMD's FSR DLLs sit next to fwbridge.dll; used when Streamline isn't
 		bridge.init(latewarpDir, FabricLoader.getInstance().getGameDir().resolve("framewarp"), luid);
 		semaphore = glGenSemaphoresEXT();
 		program = depthProgram();
 		vao = glGenVertexArrays();
 		LOG.info("Frame Warp ready (toggle key in Controls, default F8). Bridge: {}", bridge.status());
-		int vendor = bridge.gpuVendor();
-		LOG.info("GPU vendor 0x{} -> frame generation path {}", Integer.toHexString(vendor), Gpu.pathFor(vendor, bridge.fgAvailable()));
+		LOG.info("GPU vendor 0x{}, AMD Anti-Lag 2 {}", Integer.toHexString(bridge.gpuVendor()), bridge.antiLag2() ? "on" : "not available");
 		Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp: on (" + Keys.WARP.getTranslatedKeyMessage().getString() + " toggles)"), false);
 	}
 

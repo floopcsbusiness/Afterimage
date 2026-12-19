@@ -29,17 +29,20 @@ final class Setup {
 		String prop = System.getProperty("framewarp.bridge");
 		if (prop != null) return Path.of(prop);
 		Path dir = FabricLoader.getInstance().getGameDir().resolve("framewarp");
-		Path dll = dir.resolve("fwbridge.dll");
-		try (InputStream in = Setup.class.getResourceAsStream("/natives/fwbridge.dll")) {
-			if (in == null) throw new IOException("fwbridge.dll is missing from the mod jar");
-			byte[] bytes = in.readAllBytes();
-			// A second game instance may have it loaded (locked); an identical copy is fine to reuse.
-			if (!Files.isRegularFile(dll) || !java.util.Arrays.equals(Files.readAllBytes(dll), bytes)) {
-				Files.createDirectories(dir);
-				Files.write(dll, bytes);
+		// AMD's FSR DLLs (redistributable) go next to the bridge, which loads them from its own folder.
+		for (String name : new String[]{"fwbridge.dll", "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll"}) {
+			try (InputStream in = Setup.class.getResourceAsStream("/natives/" + name)) {
+				if (in == null) throw new IOException(name + " is missing from the mod jar");
+				byte[] bytes = in.readAllBytes();
+				Path f = dir.resolve(name);
+				// A second game instance may have it loaded (locked); an identical copy is fine to reuse.
+				if (!Files.isRegularFile(f) || !java.util.Arrays.equals(Files.readAllBytes(f), bytes)) {
+					Files.createDirectories(dir);
+					Files.write(f, bytes);
+				}
 			}
 		}
-		return dll;
+		return dir.resolve("fwbridge.dll");
 	}
 
 	/** Folder with nvngx_latewarp.dll: -Dframewarp.latewarpDir, then config/framewarp.properties, then Steam libraries. */

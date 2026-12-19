@@ -2,7 +2,6 @@ package dev.framewarp;
 
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
@@ -19,7 +18,7 @@ import static org.lwjgl.opengl.GL45C.*;
  * tags them at present. F7 toggles. Needs the D3D12 present path (Present) and Streamline from THE FINALS.
  */
 public final class FrameGen {
-	private static boolean keyDown, active;
+	private static boolean active;
 	private static int applied;  // frames generated per rendered frame as last sent to Streamline
 	private static int depthTex, mvecTex, hudlessTex, fbo, readFbo, program, w, h;
 	private static final int[] mems = new int[3];
@@ -52,6 +51,12 @@ public final class FrameGen {
 		return b != null && Present.active() && b.fgAvailable();
 	}
 
+	/** "DLSS" or "FSR" for the running backend, "" when none. */
+	static String backend() {
+		Bridge b = FrameWarp.readyBridge();
+		return b != null ? Gpu.fromBackend(b.fgBackend()).label() : "";
+	}
+
 	static int maxMultiplier() {
 		Bridge b = FrameWarp.readyBridge();
 		return b != null && b.fgAvailable() ? b.fgMax() + 1 : 2;
@@ -76,13 +81,11 @@ public final class FrameGen {
 
 	static void onWorldDone(Bridge bridge, CameraRenderState cam, RenderTarget main) {
 		Minecraft mc = Minecraft.getInstance();
-		boolean down = InputConstants.isKeyDown(InputConstants.KEY_F7);
-		if (down && !keyDown) {
+		if (Keys.FRAME_GEN.consumeClick()) {
 			Config.frameGen = !Config.frameGen;
 			Config.save();
 			mc.gui.hud.setOverlayMessage(Component.literal("Frame Generation: " + (!bridge.fgAvailable() ? "unavailable, see log" : Config.frameGen ? Config.multiplier + "x" : "off")), false);
 		}
-		keyDown = down;
 
 		// DLSS-G must be off in menus (NVIDIA's rule); the HUD-less image would be wrong there anyway.
 		boolean want = Config.frameGen && Present.active() && bridge.fgAvailable() && mc.gui.screen() == null;

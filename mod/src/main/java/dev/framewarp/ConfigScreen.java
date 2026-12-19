@@ -60,6 +60,10 @@ public final class ConfigScreen extends Screen {
 				.withTooltip(v -> Tooltip.create(Component.literal("Most extra view rendered on fast turns, so Frame Warp has real pixels at the screen edges. Scales with turn speed: none when still, so the image stays sharp. Higher: cleaner edges on the fastest flicks, softer during them.")))
 				.create(x, y + 96, 310, 20, Component.literal("Max Edge Overscan"), (b, v) -> set(() -> Config.overscan = v)));
 
+		addRenderableWidget(CycleButton.onOffBuilder(Config.forceFsr)
+				.withTooltip(v -> Tooltip.create(Component.literal("Use AMD FSR 3.1 frame generation instead of DLSS, even on cards that run DLSS. FSR is 2x only. Takes effect after restarting Minecraft.")))
+				.create(x, y + 120, 310, 20, Component.literal("FSR Instead of DLSS"), (b, v) -> set(() -> Config.forceFsr = v)));
+
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, height - 27, 200, 20).build());
 	}
 

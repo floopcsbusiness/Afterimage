@@ -1,9 +1,9 @@
 package dev.framewarp;
 
 /**
- * Which frame generation backend the detected GPU can use. DLSS-G needs NVIDIA RTX 40+ (fgMax > 0 once Streamline
- * is up); everything else capable of D3D12 falls back to FSR 3.1 once that backend exists.
- * shortcut: the FSR 3.1 backend isn't built yet, so OTHER currently just means "no frame generation available".
+ * Frame generation backends. DLSS-G needs NVIDIA RTX 40+ and Streamline; otherwise the bridge uses AMD FSR 3.1,
+ * which runs on any D3D12 GPU. shortcut: the bridge still needs Frame Warp (NVIDIA RTX 20+) to start, so AMD and
+ * older cards can't reach FSR yet; make Frame Warp optional to open it up.
  */
 enum Gpu {
 	DLSS, FSR, OTHER;
@@ -18,16 +18,18 @@ enum Gpu {
 		return vendorId == AMD1 || vendorId == AMD2 || vendorId == INTEL;
 	}
 
-	/** vendorId is 0 before the bridge has initialized; dlssAvailable reflects Streamline actually coming up (fgMax > 0). */
-	static Gpu pathFor(int vendorId, boolean dlssAvailable) {
-		if (isNvidia(vendorId) && dlssAvailable) return DLSS;
-		if (isAmdOrIntel(vendorId) || isNvidia(vendorId)) return FSR;  // not built yet: FrameGen.available() still gates on DLSS
-		return OTHER;
+	/** The backend the bridge actually brought up (Bridge.fgBackend: 0 none, 1 DLSS-G, 2 FSR 3.1). */
+	static Gpu fromBackend(int backend) {
+		return backend == 1 ? DLSS : backend == 2 ? FSR : OTHER;
+	}
+
+	String label() {
+		return this == DLSS ? "DLSS" : this == FSR ? "FSR" : "";
 	}
 
 	/** Why Frame Generation shows unavailable, for the settings screen's tooltip. */
 	static String unavailableReason(int vendorId) {
-		if (isAmdOrIntel(vendorId)) return "AMD/Intel GPU detected: DLSS needs NVIDIA, and Afterimage has no FSR 3.1 path yet.";
+		if (isAmdOrIntel(vendorId)) return "Unavailable: FSR 3.1 frame generation did not start. See the log.";
 		if (isNvidia(vendorId)) return "Unavailable: needs THE FINALS' Streamline files and the D3D12 present path. See the log.";
 		return "Unavailable: GPU not detected yet. See the log.";
 	}

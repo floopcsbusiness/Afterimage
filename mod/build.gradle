@@ -10,6 +10,8 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	// In the dev client only, so milestone 2 runs with Sodium like the real setup.
+	// Sodium: compile-time for the Video Settings page (SodiumPage); only loaded when Sodium is installed.
+	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
 	localRuntime "maven.modrinth:sodium:${project.sodium_version}"
 	// Iris: at compile time only for the few internals the warp needs with a shader pack on (see IrisHook).
 	compileOnly "maven.modrinth:iris:${project.iris_version}"
@@ -37,6 +39,10 @@ processResources {
 def bridgeDll = file("../bridge/bin/fwbridge.dll")
 processResources {
 	from(bridgeDll) { into "natives" }
+	// AMD FSR 3.1 frame generation: AMD's signed DLLs (binary redistribution allowed) and the license it requires.
+	from(file("../bridge/bin")) { include "amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_framegeneration_dx12.dll"; into "natives" }
+	from(file("../bridge/deps/ffx/docs/license.md")) { rename { "AMD-FidelityFX-LICENSE.md" }; into "META-INF" }
+	from(file("../bridge/deps/antilag2/LICENSE.txt")) { rename { "AMD-AntiLag2-LICENSE.txt" }; into "META-INF" }
 	doFirst { if (!bridgeDll.isFile()) throw new GradleException("build the bridge first: ../bridge/build.bat") }
 }
 

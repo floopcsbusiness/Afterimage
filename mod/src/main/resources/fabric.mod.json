@@ -8,7 +8,8 @@
 	"environment": "client",
 	"mixins": ["framewarp.mixins.json"],
 	"entrypoints": {
-		"modmenu": ["dev.framewarp.ModMenu"]
+		"modmenu": ["dev.framewarp.ModMenu"],
+		"sodium:config_api_user": ["dev.framewarp.SodiumPage"]
 	},
 	"depends": {
 		"fabricloader": ">=0.20.1",

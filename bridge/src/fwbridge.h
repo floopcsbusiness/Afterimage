@@ -55,6 +55,11 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
 // sl.interposer.dll and its plugins; fw_fg_available says afterwards whether it came up.
 FW_API void fw_streamline_enable(const wchar_t* dir);
 FW_API int fw_fg_available(void);
+// Folder with AMD's amd_fidelityfx_loader_dx12.dll and amd_fidelityfx_framegeneration_dx12.dll. Call before fw_init.
+// FSR 3.1 frame generation is used when Streamline is not (not enabled, or failed to come up).
+FW_API void fw_fsr_enable(const wchar_t* dir);
+FW_API int fw_fg_backend(void);  // 0 none, 1 DLSS-G, 2 FSR 3.1; valid after fw_present_init
+FW_API int fw_antilag2(void);    // 1 if AMD Anti-Lag 2 is active (AMD driver only)
 typedef struct FwFgInputs {
     void* depth;    // R32F window depth, top-down rows
     void* mvec;     // RG16F motion in pixels, from the pixel to where it was last frame, top-down rows

@@ -13,3 +13,6 @@ mod/build/
 mod/run/
 *.log
 mod/run-release/
+
+# AMD FidelityFX and Anti-Lag 2 SDK checkouts (MIT), fetched for building the bridge
+bridge/deps/

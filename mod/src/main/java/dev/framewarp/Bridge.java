@@ -21,7 +21,7 @@ final class Bridge {
 
 	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
 	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState, fgMax;
-	private final MethodHandle gpuVendor;
+	private final MethodHandle gpuVendor, fsrEnable, fgBackend, antiLag2;
 	private final MemorySegment fgOut = Arena.global().allocate(48), fgMats = Arena.global().allocate(JAVA_FLOAT, 64 + 9), fgPresented = Arena.global().allocate(JAVA_INT);
 	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
@@ -49,6 +49,9 @@ final class Bridge {
 		fgSet = l.downcallHandle(lib.findOrThrow("fw_fg_set"), FunctionDescriptor.of(JAVA_INT, JAVA_INT));
 		fgMax = l.downcallHandle(lib.findOrThrow("fw_fg_max"), FunctionDescriptor.of(JAVA_INT));
 		gpuVendor = l.downcallHandle(lib.findOrThrow("fw_gpu_vendor"), FunctionDescriptor.of(JAVA_INT));
+		fsrEnable = l.downcallHandle(lib.findOrThrow("fw_fsr_enable"), FunctionDescriptor.ofVoid(ADDRESS));
+		fgBackend = l.downcallHandle(lib.findOrThrow("fw_fg_backend"), FunctionDescriptor.of(JAVA_INT));
+		antiLag2 = l.downcallHandle(lib.findOrThrow("fw_antilag2"), FunctionDescriptor.of(JAVA_INT));
 		fgState = l.downcallHandle(lib.findOrThrow("fw_fg_state"), FunctionDescriptor.of(JAVA_INT, ADDRESS));
 	}
 
@@ -140,6 +143,32 @@ final class Bridge {
 	void streamlineEnable(Path dir) {
 		try {
 			slEnable.invokeExact(wide(Arena.global(), dir));  // the bridge keeps a copy; global arena keeps it simple
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** Folder with AMD's FSR DLLs; FSR is used when Streamline is not. Call before init. */
+	void fsrEnable(Path dir) {
+		try {
+			fsrEnable.invokeExact(wide(Arena.global(), dir));
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** 0 none, 1 DLSS-G, 2 FSR 3.1. */
+	int fgBackend() {
+		try {
+			return (int) fgBackend.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	boolean antiLag2() {
+		try {
+			return (int) antiLag2.invokeExact() == 1;
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}
