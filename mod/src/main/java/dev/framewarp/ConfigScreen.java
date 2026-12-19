@@ -53,7 +53,39 @@ public final class ConfigScreen extends Screen {
 				.withTooltip(v -> Tooltip.create(Component.literal("Most extra view rendered on fast turns, so Frame Warp has real pixels at the screen edges. Scales with turn speed: none when still, so the image stays sharp. Higher: cleaner edges on the fastest flicks, softer during them.")))
 				.create(x, y + 120, 310, 20, Component.literal("Max Edge Overscan"), (b, v) -> set(() -> Config.overscan = v)));
 
+		addRenderableWidget(CycleButton.<Integer>builder(v -> Component.literal(v == 100 ? "Off" : v + "%"), Config.renderScale)
+				.withValues(java.util.Arrays.stream(RenderScale.PERCENTS).boxed().toList())
+				.withTooltip(v -> Tooltip.create(Component.literal(RENDER_SCALE_TIP)))
+				.create(x, y + 168, 310, 20, Component.literal("Render Scale"), (b, v) -> {
+					set(() -> Config.renderScale = v);  // RenderScale.frameStart picks it up next frame
+					rebuildWidgets();
+				}));
+		addRenderableWidget(new SharpnessSlider(x, y + 192, 310, 20));
+
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, height - 27, 200, 20).build());
+	}
+
+	static final String RENDER_SCALE_TIP = "Renders the world at a lower resolution and upscales it with AMD FSR 1. More fps, softer image; the hand is upscaled too. HUD stays sharp.";
+	static final String SHARPNESS_TIP = "How much FSR 1 sharpens the upscaled image. Higher looks crisper but can make small bright details shimmer.";
+
+	/** 0-100; greyed out when Render Scale is off. */
+	private final class SharpnessSlider extends net.minecraft.client.gui.components.AbstractSliderButton {
+		SharpnessSlider(int x, int y, int w, int h) {
+			super(x, y, w, h, Component.empty(), Config.upscaleSharpness / 100.0);
+			active = RenderScale.on();
+			setTooltip(Tooltip.create(Component.literal(active ? SHARPNESS_TIP : "Only used when Render Scale is on.")));
+			updateMessage();
+		}
+
+		@Override
+		protected void updateMessage() {
+			setMessage(Component.literal("Upscale Sharpness: " + Math.round(value * 100)));
+		}
+
+		@Override
+		protected void applyValue() {
+			set(() -> Config.upscaleSharpness = (int) Math.round(value * 100));
+		}
 	}
 
 	static final String LOW_LATENCY_TIP = "Stops frames from queuing up before they are shown, so your input reaches the screen sooner. "
