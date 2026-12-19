@@ -24,7 +24,7 @@ public final class ConfigScreen extends Screen {
 	protected void init() {
 		int x = width / 2 - 155, y = height / 6 + 24;
 		addRenderableWidget(CycleButton.onOffBuilder(Config.warp)
-				.withTooltip(v -> Tooltip.create(Component.literal("Reprojects each frame to your newest mouse movement right before it is shown. Lowers turning latency. Hotkey F8.")))
+				.withTooltip(v -> Tooltip.create(Component.literal("Reprojects each frame to your newest mouse movement right before it is shown. Lowers turning latency. Key bind in Controls (default F8).")))
 				.create(x, y, 310, 20, Component.literal("Frame Warp"), (b, v) -> set(() -> Config.warp = v)));
 
 		// Only what this GPU can do: RTX 40 stops at 2x, 3x and 4x need RTX 50.
@@ -36,16 +36,19 @@ public final class ConfigScreen extends Screen {
 		CycleButton<Integer> fg = addRenderableWidget(CycleButton.<Integer>builder(v -> Component.literal(v == 0 ? "Off" : v + "x"), current)
 				.withValues(modes)
 				.withTooltip(v -> Tooltip.create(Component.literal("DLSS Frame Generation: shows " + (v == 0 ? "only rendered" : v + "x the")
-						+ " frames. Smoother, adds a little click latency. Hotkey F7." + (max < 4 ? " 3x and 4x need an RTX 50 series GPU." : ""))))
+						+ " frames. Smoother, adds a little click latency. Key bind in Controls (default F7)." + (max < 4 ? " 3x and 4x need an RTX 50 series GPU." : ""))))
 				.create(x, y + 24, 310, 20, Component.literal("Frame Generation"), (b, v) -> set(() -> {
 					Config.frameGen = v > 0;
 					if (v > 0) Config.multiplier = v;
 				})));
 		fg.active = FrameGen.available();
-		if (!fg.active) fg.setTooltip(Tooltip.create(Component.literal("Unavailable: needs THE FINALS' Streamline files and the D3D12 present path. See the log.")));
+		if (!fg.active) {
+			Bridge rb = FrameWarp.readyBridge();
+			fg.setTooltip(Tooltip.create(Component.literal(Gpu.unavailableReason(rb != null ? rb.gpuVendor() : 0))));
+		}
 
 		addRenderableWidget(CycleButton.onOffBuilder(Config.overlay)
-				.withTooltip(v -> Tooltip.create(Component.literal("Frame rate and input latency in the top right corner. Hotkey F9.")))
+				.withTooltip(v -> Tooltip.create(Component.literal("Frame rate and input latency in the top right corner. Key bind in Controls (default F9).")))
 				.create(x, y + 48, 310, 20, Component.literal("Latency Overlay"), (b, v) -> set(() -> Config.overlay = v)));
 
 		addRenderableWidget(CycleButton.onOffBuilder(Config.itemCursor)

@@ -24,4 +24,11 @@ enum Gpu {
 		if (isAmdOrIntel(vendorId) || isNvidia(vendorId)) return FSR;  // not built yet: FrameGen.available() still gates on DLSS
 		return OTHER;
 	}
+
+	/** Why Frame Generation shows unavailable, for the settings screen's tooltip. */
+	static String unavailableReason(int vendorId) {
+		if (isAmdOrIntel(vendorId)) return "AMD/Intel GPU detected: DLSS needs NVIDIA, and Afterimage has no FSR 3.1 path yet.";
+		if (isNvidia(vendorId)) return "Unavailable: needs THE FINALS' Streamline files and the D3D12 present path. See the log.";
+		return "Unavailable: GPU not detected yet. See the log.";
+	}
 }
