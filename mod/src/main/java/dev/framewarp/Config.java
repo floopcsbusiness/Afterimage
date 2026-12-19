@@ -15,6 +15,7 @@ public final class Config {
 	public enum FgMode { OFF, DLSS, FSR }
 
 	public static boolean warp = true, overlay = true, itemCursor = true, lowLatency = true;
+	public static int renderScale = 100, upscaleSharpness = 50;  // percent of the window the world renders at (100 = off)
 	public static FgMode fgMode = FgMode.DLSS, fgLast = FgMode.DLSS;  // fgLast: what the hotkey turns back on
 	public static int multiplier = 2;  // frame generation: 2x, 3x or 4x
 	public static int overscan = 10;  // percent wider render behind the warp, 0 to 50
@@ -39,6 +40,13 @@ public final class Config {
 		overlay = Boolean.parseBoolean(p.getProperty("overlay", "true"));
 		itemCursor = Boolean.parseBoolean(p.getProperty("itemCursor", "true"));
 		lowLatency = Boolean.parseBoolean(p.getProperty("lowLatency", "true"));
+		renderScale = percent(p.getProperty("renderScale"));
+		try {
+			upscaleSharpness = Math.clamp(Integer.parseInt(p.getProperty("upscaleSharpness", "50").trim()), 0, 100);
+		} catch (NumberFormatException e) {
+			upscaleSharpness = 50;
+		}
+		if (net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()) RenderScale.selfCheck();
 		try {
 			overscan = Math.clamp(Integer.parseInt(p.getProperty("overscan", "10")), 0, 50);
 		} catch (NumberFormatException e) {
@@ -61,6 +69,8 @@ public final class Config {
 		p.setProperty("overlay", Boolean.toString(overlay));
 		p.setProperty("itemCursor", Boolean.toString(itemCursor));
 		p.setProperty("lowLatency", Boolean.toString(lowLatency));
+		p.setProperty("renderScale", Integer.toString(renderScale));
+		p.setProperty("upscaleSharpness", Integer.toString(upscaleSharpness));
 		p.setProperty("overscan", Integer.toString(overscan));
 		p.setProperty("frameGenMultiplier", Integer.toString(multiplier));
 		try (Writer w = Files.newBufferedWriter(FILE)) {
@@ -68,6 +78,16 @@ public final class Config {
 		} catch (IOException e) {
 			FrameWarp.LOG.warn("could not save {}", FILE, e);
 		}
+	}
+
+	/** A Render Scale percent from the file; anything not offered in the settings loads as 100 (off). */
+	static int percent(String s) {
+		try {
+			int v = Integer.parseInt(s == null ? "" : s.trim());
+			for (int ok : RenderScale.PERCENTS) if (ok == v) return v;
+		} catch (NumberFormatException ignored) {
+		}
+		return 100;
 	}
 
 	private static FgMode mode(String s, FgMode fallback) {
