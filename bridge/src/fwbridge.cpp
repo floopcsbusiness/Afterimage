@@ -118,10 +118,13 @@ struct Bridge {
 
     // Reflex through NVAPI when Streamline isn't loaded (FSR mode on NVIDIA).
     bool nvReflex = false, lowLatency = true;
+    bool warpOk = false;  // Frame Warp is optional: everything else works without it
     uint64_t nvFrame = 0;
 } *g;
 
 std::string g_status = "not initialised";
+
+static int g_initResult = -1;
 
 int fail(const char* what, HRESULT hr = S_OK) {
     char buf[200];
@@ -230,7 +233,7 @@ FW_API uint32_t fw_gpu_vendor(void) { return g ? g->vendorId : 0; }
 void nvSleepMode();
 
 FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint8_t glLuid[8]) {
-    if (g) return g->warp.ready() ? 0 : -1;  // a failed init stays failed; fw_status says why
+    if (g) return g_initResult;  // a failed init stays failed; fw_status says why
     g = new Bridge();
     CreateDirectoryW(logDir, nullptr);
     g->log = _wfopen((std::wstring(logDir) + L"\\fwbridge.log").c_str(), L"w");
@@ -323,17 +326,18 @@ FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint
         CHECK(g->matBuf[i]->Map(0, nullptr, reinterpret_cast<void**>(&g->matMap[i])), "map matrix buffer");
     }
 
-    if (!g->warp.init(g->device.Get(), g->adapter.Get(), latewarpDir, logDir)) return fail(("Frame Warp init: " + g->warp.status()).c_str());
+    g->warpOk = latewarpDir && *latewarpDir && g->warp.init(g->device.Get(), g->adapter.Get(), latewarpDir, logDir);
+    logf("[fwbridge] Frame Warp %s", g->warpOk ? "ready" : ("unavailable: " + (latewarpDir && *latewarpDir ? g->warp.status() : std::string("no nvngx_latewarp.dll"))).c_str());
     g->watchdog = std::thread(watchdogLoop);
-    g_status = "ready";
-    return 0;
+    g_status = g->warpOk ? "ready" : "ready (no Frame Warp)";
+    return g_initResult = 0;
 }
 
 FW_API int fw_resize(uint32_t width, uint32_t height, FwShared* out) {
-    if (!g || !g->warp.ready()) return fail("fw_resize before fw_init");
+    if (!g || !g->device) return fail("fw_resize before fw_init");
     { std::lock_guard<std::mutex> lk(g->m); latchLocked(nullptr, nullptr); }
     waitFor(g->lastSignal);  // GPU idle on our side before the old textures go
-    g->warp.releaseFeature();
+    if (g->warpOk) g->warp.releaseFeature();
     releaseTextures();
     g->width = width;
     g->height = height;
@@ -354,6 +358,7 @@ FW_API int fw_resize(uint32_t width, uint32_t height, FwShared* out) {
 
 FW_API int fw_warp_begin(uint64_t waitValue, uint64_t signalValue, const float renderedView[16], const float renderedProj[16]) {
     if (!g || !g->color) return fail("fw_warp_begin before fw_resize");
+    if (!g->warpOk) return fail("fw_warp_begin without Frame Warp");
     std::lock_guard<std::mutex> lk(g->m);
     latchLocked(nullptr, nullptr);  // the previous warp was never latched: release it unwarped
     const unsigned slot = g->frame++ % kSlots;
@@ -662,6 +667,8 @@ FW_API void fw_low_latency(int on) {
     }
     if (g->nvReflex) nvSleepMode();
 }
+
+FW_API int fw_warp_available(void) { return g && g->warpOk ? 1 : 0; }
 
 FW_API int fw_latency_mode(void) { return !g ? 0 : g->sl ? 1 : g->nvReflex ? 2 : g->antiLag2 ? 3 : 0; }
 

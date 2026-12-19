@@ -32,7 +32,7 @@ public final class FrameWarp {
 	static final Logger LOG = LoggerFactory.getLogger("framewarp");
 	private static final float DEG = (float) (Math.PI / 180.0);
 
-	private static boolean broken;
+	private static boolean broken, warpOk;  // warpOk: NVIDIA Frame Warp came up; the rest runs without it
 	private static Bridge bridge;
 	private static int width, height;
 	private static int colorTex, depthTex, outputTex, maskTex, depthFbo, semaphore, program, vao;
@@ -120,7 +120,7 @@ public final class FrameWarp {
 
 	private static void warp(Minecraft mc, CameraRenderState cam, RenderTarget main) {
 		{
-			if (!Config.warp) {
+			if (!Config.warp || !warpOk) {
 				skipped++;  // counted so the log shows the frame rate with the warp off too
 				logEvery5s();
 				return;
@@ -176,7 +176,7 @@ public final class FrameWarp {
 			Config.warp = !Config.warp;
 			Config.save();
 			LOG.info("Frame Warp {}", Config.warp ? "on" : "off");
-			mc.gui.hud.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : Config.warp ? "on" : "off")), false);
+			mc.gui.hud.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : bridge != null && !warpOk ? "unavailable (needs an NVIDIA RTX GPU and THE FINALS' files)" : Config.warp ? "on" : "off")), false);
 		}
 		if (Keys.OVERLAY.consumeClick()) {
 			Config.overlay = !Config.overlay;
@@ -184,8 +184,12 @@ public final class FrameWarp {
 		}
 	}
 
+	static boolean unavailable() {
+		return bridge != null && !warpOk;
+	}
+
 	static boolean enabled() {
-		return Config.warp && !broken;
+		return Config.warp && !broken && warpOk;
 	}
 
 	private static void logEvery5s() {
@@ -233,10 +237,15 @@ public final class FrameWarp {
 		Path dll, latewarpDir;
 		try {
 			dll = Setup.bridgeDll();
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException(e.getMessage(), e);
+		}
+		try {
 			latewarpDir = Setup.latewarpDir();
 		} catch (java.io.IOException e) {
-			Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp off: " + e.getMessage()), false);
-			throw new IllegalStateException(e.getMessage(), e);
+			// No NVIDIA files: no Frame Warp and no DLSS, but FSR frame generation and low latency still run.
+			LOG.warn("Frame Warp and DLSS unavailable: {}", e.getMessage());
+			latewarpDir = null;
 		}
 		byte[] luid = new byte[8];
 		try (MemoryStack s = MemoryStack.stackPush()) {
@@ -245,15 +254,22 @@ public final class FrameWarp {
 			b.get(luid);
 		}
 		bridge = new Bridge(dll);
-		if (Present.ON && !Config.startWithFsr()) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
+		if (Present.ON && latewarpDir != null && !Config.startWithFsr()) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
 		if (Present.ON) bridge.fsrEnable(dll.getParent());  // AMD's FSR DLLs sit next to fwbridge.dll; used when Streamline isn't
 		bridge.init(latewarpDir, FabricLoader.getInstance().getGameDir().resolve("framewarp"), luid);
 		semaphore = glGenSemaphoresEXT();
 		program = depthProgram();
 		vao = glGenVertexArrays();
-		LOG.info("Frame Warp ready (toggle key in Controls, default F8). Bridge: {}", bridge.status());
+		warpOk = bridge.warpAvailable();
+		// DLSS can never run here (no NVIDIA files, or not an NVIDIA GPU): switch the choice to FSR once.
+		if ((latewarpDir == null || !Gpu.isNvidia(bridge.gpuVendor())) && Config.fgMode == Config.FgMode.DLSS) {
+			Config.setFgMode(Config.FgMode.FSR);
+			Config.save();
+			LOG.info("DLSS unavailable on this PC: frame generation set to AMD FSR 3.1");
+		}
+		LOG.info("Bridge {}. Frame Warp {}", bridge.status(), warpOk ? "ready (toggle key in Controls, default F8)" : "unavailable");
 		LOG.info("GPU vendor 0x{}, AMD Anti-Lag 2 {}", Integer.toHexString(bridge.gpuVendor()), bridge.antiLag2() ? "on" : "not available");
-		Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp: on (" + Keys.WARP.getTranslatedKeyMessage().getString() + " toggles)"), false);
+		if (warpOk) Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp: on (" + Keys.WARP.getTranslatedKeyMessage().getString() + " toggles)"), false);
 	}
 
 	private static void resize(int w, int h) {

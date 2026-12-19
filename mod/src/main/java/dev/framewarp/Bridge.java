@@ -21,7 +21,7 @@ final class Bridge {
 
 	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
 	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState, fgMax;
-	private final MethodHandle gpuVendor, fsrEnable, fgBackend, antiLag2, lowLatency, latencyMode;
+	private final MethodHandle gpuVendor, fsrEnable, fgBackend, antiLag2, lowLatency, latencyMode, warpAvailable;
 	private final MemorySegment fgOut = Arena.global().allocate(48), fgMats = Arena.global().allocate(JAVA_FLOAT, 64 + 9), fgPresented = Arena.global().allocate(JAVA_INT);
 	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
@@ -54,6 +54,7 @@ final class Bridge {
 		antiLag2 = l.downcallHandle(lib.findOrThrow("fw_antilag2"), FunctionDescriptor.of(JAVA_INT));
 		lowLatency = l.downcallHandle(lib.findOrThrow("fw_low_latency"), FunctionDescriptor.ofVoid(JAVA_INT));
 		latencyMode = l.downcallHandle(lib.findOrThrow("fw_latency_mode"), FunctionDescriptor.of(JAVA_INT));
+		warpAvailable = l.downcallHandle(lib.findOrThrow("fw_warp_available"), FunctionDescriptor.of(JAVA_INT));
 		fgState = l.downcallHandle(lib.findOrThrow("fw_fg_state"), FunctionDescriptor.of(JAVA_INT, ADDRESS));
 	}
 
@@ -67,7 +68,8 @@ final class Bridge {
 
 	void init(Path latewarpDir, Path logDir, byte[] luid) {
 		try (Arena a = Arena.ofConfined()) {
-			int r = (int) init.invokeExact(wide(a, latewarpDir), wide(a, logDir), a.allocateFrom(java.lang.foreign.ValueLayout.JAVA_BYTE, luid));
+			MemorySegment warpDir = latewarpDir == null ? a.allocateFrom("", StandardCharsets.UTF_16LE) : wide(a, latewarpDir);  // invokeExact types a ?: as Object
+			int r = (int) init.invokeExact(warpDir, wide(a, logDir), a.allocateFrom(java.lang.foreign.ValueLayout.JAVA_BYTE, luid));
 			if (r != 0) throw new IllegalStateException("fw_init: " + status());
 		} catch (RuntimeException e) {
 			throw e;
@@ -163,6 +165,15 @@ final class Bridge {
 	int fgBackend() {
 		try {
 			return (int) fgBackend.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** False without NVIDIA Frame Warp (no nvngx_latewarp.dll, or a GPU it doesn't support). */
+	boolean warpAvailable() {
+		try {
+			return (int) warpAvailable.invokeExact() == 1;
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}
