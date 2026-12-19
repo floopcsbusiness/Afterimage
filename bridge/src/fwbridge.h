@@ -60,6 +60,9 @@ FW_API int fw_fg_available(void);
 FW_API void fw_fsr_enable(const wchar_t* dir);
 FW_API int fw_fg_backend(void);  // 0 none, 1 DLSS-G, 2 FSR 3.1; valid after fw_present_init
 FW_API int fw_antilag2(void);    // 1 if AMD Anti-Lag 2 is active (AMD driver only)
+// Driver low latency on/off: Reflex through Streamline (DLSS mode), Reflex through NVAPI (FSR mode on NVIDIA), or Anti-Lag 2.
+FW_API void fw_low_latency(int on);
+FW_API int fw_latency_mode(void);  // 0 none (the mod falls back to its own limiter), 1 Reflex via Streamline, 2 Reflex via NVAPI, 3 Anti-Lag 2
 typedef struct FwFgInputs {
     void* depth;    // R32F window depth, top-down rows
     void* mvec;     // RG16F motion in pixels, from the pixel to where it was last frame, top-down rows

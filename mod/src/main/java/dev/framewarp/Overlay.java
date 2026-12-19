@@ -16,7 +16,8 @@ public final class Overlay {
 		String[] lines = {
 				String.format("Frame Warp %s  %.0f fps", FrameWarp.enabled() ? "ON" : "OFF", LatencyMeter.fps),
 				FrameGen.on() ? String.format("Frame Gen %s %dx  %.0f fps shown%s", FrameGen.backend(), Math.min(Config.multiplier, FrameGen.maxMultiplier()), FrameGen.shownFps, FrameGen.status > 0 ? String.format("  status 0x%X", FrameGen.status) : "")
-						: "Frame Gen OFF (F7)",
+						: Config.fgMode == Config.FgMode.OFF ? "Frame Gen OFF" : "Frame Gen: " + java.util.Objects.requireNonNullElse(FrameGen.blockedReason(Config.fgMode), "paused in menus"),
+				"Low latency: " + FrameGen.latencyName(),
 				"Input latency (F8 to compare)",
 				String.format("  warp on:  %s", ms(on, LatencyMeter.worstOn)),
 				String.format("  warp off: %s", ms(off, LatencyMeter.worstOff)),

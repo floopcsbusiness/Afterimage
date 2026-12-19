@@ -51,6 +51,26 @@ public final class FrameGen {
 		return b != null && Present.active() && b.fgAvailable();
 	}
 
+	static String modeName(Config.FgMode m) {
+		return switch (m) {
+			case OFF -> "OFF";
+			case DLSS -> "DLSS Framegen";
+			case FSR -> "AMD FSR 3.1";
+		};
+	}
+
+	/** Why this mode can't run right now (null if it can). The bridge loads one backend at startup. */
+	static String blockedReason(Config.FgMode m) {
+		if (m == Config.FgMode.OFF) return null;
+		Bridge b = FrameWarp.readyBridge();
+		if (b == null || !Present.active()) return "not running yet (needs the D3D12 present path, see the log)";
+		Gpu running = Gpu.fromBackend(b.fgBackend());
+		if (running == (m == Config.FgMode.DLSS ? Gpu.DLSS : Gpu.FSR)) return null;
+		if (m == Config.FgMode.DLSS && running == Gpu.FSR && !Config.startWithFsr())
+			return "DLSS is unavailable on this GPU (needs an RTX 40 or newer and THE FINALS' files). Pick AMD FSR 3.1";
+		return "restart Minecraft to switch to " + modeName(m);
+	}
+
 	/** "DLSS" or "FSR" for the running backend, "" when none. */
 	static String backend() {
 		Bridge b = FrameWarp.readyBridge();
@@ -70,7 +90,21 @@ public final class FrameGen {
 	/** Start of runTick (MinecraftMixin): Reflex sleep and the new frame's markers. */
 	public static void onFrameBegin() {
 		Bridge b = FrameWarp.readyBridge();
-		if (b != null && Present.active()) b.frameBegin();
+		if (b == null || !Present.active()) return;
+		b.lowLatency(Config.lowLatency);  // no-op unless it changed
+		b.frameBegin();
+	}
+
+	static String latencyName() {
+		Bridge b = FrameWarp.readyBridge();
+		if (!Config.lowLatency) return "OFF";
+		if (b == null || !Present.active()) return "--";
+		return switch (b.latencyMode()) {
+			case 1 -> "NVIDIA Reflex";
+			case 2 -> "NVIDIA Reflex (NVAPI)";
+			case 3 -> "AMD Anti-Lag 2";
+			default -> "max 1 frame queued";  // Present always caps the queue; Frame Warp's latch rules out a tighter wait
+		};
 	}
 
 	/** After the mouse input is applied: simulation done, rendering starts. */
@@ -82,13 +116,15 @@ public final class FrameGen {
 	static void onWorldDone(Bridge bridge, CameraRenderState cam, RenderTarget main) {
 		Minecraft mc = Minecraft.getInstance();
 		if (Keys.FRAME_GEN.consumeClick()) {
-			Config.frameGen = !Config.frameGen;
+			Config.setFgMode(Config.fgMode == Config.FgMode.OFF ? Config.fgLast : Config.FgMode.OFF);
 			Config.save();
-			mc.gui.hud.setOverlayMessage(Component.literal("Frame Generation: " + (!bridge.fgAvailable() ? "unavailable, see log" : Config.frameGen ? Config.multiplier + "x" : "off")), false);
+			String why = blockedReason(Config.fgMode);
+			mc.gui.hud.setOverlayMessage(Component.literal("Frame Generation: " + (Config.fgMode == Config.FgMode.OFF ? "off"
+					: why != null ? why : modeName(Config.fgMode) + " " + Math.min(Config.multiplier, maxMultiplier()) + "x")), false);
 		}
 
 		// DLSS-G must be off in menus (NVIDIA's rule); the HUD-less image would be wrong there anyway.
-		boolean want = Config.frameGen && Present.active() && bridge.fgAvailable() && mc.gui.screen() == null;
+		boolean want = Config.fgMode != Config.FgMode.OFF && blockedReason(Config.fgMode) == null && Present.active() && mc.gui.screen() == null;
 		int frames = want ? Math.clamp(Config.multiplier - 1, 1, Math.max(1, bridge.fgMax())) : 0;
 		if (frames != applied) {
 			if (!bridge.fgSet(frames)) FrameWarp.LOG.warn("frame generation switch failed: {}", bridge.status());

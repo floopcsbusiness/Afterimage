@@ -26,6 +26,13 @@ if(NOT EXISTS "${FFX_DIR}/api/include/ffx_api.h" OR NOT EXISTS "${AL2_DIR}/ffx_a
 endif()
 target_include_directories(fwbridge PRIVATE "${FFX_DIR}/api/include" "${FFX_DIR}/framegeneration/include" "${AL2_DIR}")
 target_compile_definitions(fwbridge PRIVATE _WINDOWS)
+# NVIDIA Reflex without Streamline (FSR mode on NVIDIA): open NVAPI SDK (MIT), static lib that finds the driver's nvapi64.dll.
+set(NVAPI_DIR "${CMAKE_SOURCE_DIR}/deps/nvapi")
+if(NOT EXISTS "${NVAPI_DIR}/nvapi.h")
+    message(FATAL_ERROR "NVAPI missing. Clone https://github.com/NVIDIA/nvapi into deps/nvapi.")
+endif()
+target_include_directories(fwbridge PRIVATE "${NVAPI_DIR}")
+target_link_libraries(fwbridge PRIVATE "${NVAPI_DIR}/amd64/nvapi64.lib")
 foreach(dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_framegeneration_dx12.dll)
     add_custom_command(TARGET fwbridge POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FFX_DIR}/signedbin/${dll}" "$<TARGET_FILE_DIR:fwbridge>")
 endforeach()

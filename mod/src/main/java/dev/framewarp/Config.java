@@ -11,9 +11,12 @@ import java.util.Properties;
 
 /** Settings in config/framewarp.properties, shared with Setup's latewarpDir. Written whenever one changes. */
 public final class Config {
-	public static boolean warp = true, frameGen = true, overlay = true, itemCursor = true;
+	/** Frame generation choice. DLSS and FSR each need their backend running; the bridge loads one at startup. */
+	public enum FgMode { OFF, DLSS, FSR }
+
+	public static boolean warp = true, overlay = true, itemCursor = true, lowLatency = true;
+	public static FgMode fgMode = FgMode.DLSS, fgLast = FgMode.DLSS;  // fgLast: what the hotkey turns back on
 	public static int multiplier = 2;  // frame generation: 2x, 3x or 4x
-	public static boolean forceFsr = false;  // use FSR 3.1 frame generation even where DLSS-G works (read once at startup)
 	public static int overscan = 10;  // percent wider render behind the warp, 0 to 50
 
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("framewarp.properties");
@@ -27,10 +30,15 @@ public final class Config {
 	private static void load() {
 		Properties p = read();
 		warp = Boolean.parseBoolean(p.getProperty("frameWarp", "true"));
-		frameGen = Boolean.parseBoolean(p.getProperty("frameGen", "true"));
-		forceFsr = "fsr".equalsIgnoreCase(p.getProperty("frameGenBackend", "auto").trim());
+		// Older files had frameGen=true/false and frameGenBackend=auto/fsr.
+		FgMode legacy = !Boolean.parseBoolean(p.getProperty("frameGen", "true")) ? FgMode.OFF
+				: "fsr".equalsIgnoreCase(p.getProperty("frameGenBackend", "auto").trim()) ? FgMode.FSR : FgMode.DLSS;
+		fgMode = mode(p.getProperty("frameGenMode"), legacy);
+		fgLast = mode(p.getProperty("frameGenLast"), fgMode == FgMode.OFF ? FgMode.DLSS : fgMode);
+		if (fgLast == FgMode.OFF) fgLast = FgMode.DLSS;
 		overlay = Boolean.parseBoolean(p.getProperty("overlay", "true"));
 		itemCursor = Boolean.parseBoolean(p.getProperty("itemCursor", "true"));
+		lowLatency = Boolean.parseBoolean(p.getProperty("lowLatency", "true"));
 		try {
 			overscan = Math.clamp(Integer.parseInt(p.getProperty("overscan", "10")), 0, 50);
 		} catch (NumberFormatException e) {
@@ -46,10 +54,13 @@ public final class Config {
 	public static void save() {
 		Properties p = read();  // keeps latewarpDir and anything else in the file
 		p.setProperty("frameWarp", Boolean.toString(warp));
-		p.setProperty("frameGen", Boolean.toString(frameGen));
-		p.setProperty("frameGenBackend", forceFsr ? "fsr" : "auto");
+		p.remove("frameGen");
+		p.remove("frameGenBackend");
+		p.setProperty("frameGenMode", fgMode.name().toLowerCase());
+		p.setProperty("frameGenLast", fgLast.name().toLowerCase());
 		p.setProperty("overlay", Boolean.toString(overlay));
 		p.setProperty("itemCursor", Boolean.toString(itemCursor));
+		p.setProperty("lowLatency", Boolean.toString(lowLatency));
 		p.setProperty("overscan", Integer.toString(overscan));
 		p.setProperty("frameGenMultiplier", Integer.toString(multiplier));
 		try (Writer w = Files.newBufferedWriter(FILE)) {
@@ -57,6 +68,26 @@ public final class Config {
 		} catch (IOException e) {
 			FrameWarp.LOG.warn("could not save {}", FILE, e);
 		}
+	}
+
+	private static FgMode mode(String s, FgMode fallback) {
+		if (s == null) return fallback;
+		try {
+			return FgMode.valueOf(s.trim().toUpperCase());
+		} catch (IllegalArgumentException e) {
+			return fallback;
+		}
+	}
+
+	/** Sets the mode and remembers the last non-off one for the hotkey. */
+	public static void setFgMode(FgMode m) {
+		fgMode = m;
+		if (m != FgMode.OFF) fgLast = m;
+	}
+
+	/** The backend to load at startup: FSR only when that is what the player picked (or would turn back on). */
+	static boolean startWithFsr() {
+		return (fgMode == FgMode.OFF ? fgLast : fgMode) == FgMode.FSR;
 	}
 
 	private static Properties read() {

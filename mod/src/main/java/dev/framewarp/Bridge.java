@@ -21,7 +21,7 @@ final class Bridge {
 
 	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
 	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState, fgMax;
-	private final MethodHandle gpuVendor, fsrEnable, fgBackend, antiLag2;
+	private final MethodHandle gpuVendor, fsrEnable, fgBackend, antiLag2, lowLatency, latencyMode;
 	private final MemorySegment fgOut = Arena.global().allocate(48), fgMats = Arena.global().allocate(JAVA_FLOAT, 64 + 9), fgPresented = Arena.global().allocate(JAVA_INT);
 	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
@@ -52,6 +52,8 @@ final class Bridge {
 		fsrEnable = l.downcallHandle(lib.findOrThrow("fw_fsr_enable"), FunctionDescriptor.ofVoid(ADDRESS));
 		fgBackend = l.downcallHandle(lib.findOrThrow("fw_fg_backend"), FunctionDescriptor.of(JAVA_INT));
 		antiLag2 = l.downcallHandle(lib.findOrThrow("fw_antilag2"), FunctionDescriptor.of(JAVA_INT));
+		lowLatency = l.downcallHandle(lib.findOrThrow("fw_low_latency"), FunctionDescriptor.ofVoid(JAVA_INT));
+		latencyMode = l.downcallHandle(lib.findOrThrow("fw_latency_mode"), FunctionDescriptor.of(JAVA_INT));
 		fgState = l.downcallHandle(lib.findOrThrow("fw_fg_state"), FunctionDescriptor.of(JAVA_INT, ADDRESS));
 	}
 
@@ -161,6 +163,23 @@ final class Bridge {
 	int fgBackend() {
 		try {
 			return (int) fgBackend.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	void lowLatency(boolean on) {
+		try {
+			lowLatency.invokeExact(on ? 1 : 0);
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** 0 none (use the mod's own limiter), 1 Reflex via Streamline, 2 Reflex via NVAPI, 3 Anti-Lag 2. */
+	int latencyMode() {
+		try {
+			return (int) latencyMode.invokeExact();
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}

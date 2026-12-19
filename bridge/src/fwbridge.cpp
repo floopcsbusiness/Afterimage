@@ -24,6 +24,7 @@
 #include <ffx_framegeneration.h>
 #include <dx12/ffx_api_framegeneration_dx12.h>
 #include <ffx_antilag2_dx12.h>
+#include <nvapi.h>
 
 // Streamline (DLSS Frame Generation) is sl.interposer.dll from the user's THE FINALS install, loaded at run time.
 // These definitions satisfy the headers' helpers (slDLSSGSetOptions and so on).
@@ -114,6 +115,10 @@ struct Bridge {
     // AMD Anti-Lag 2: needs AMD's driver (amdxc64.dll); Initialize fails harmlessly elsewhere.
     AMD::AntiLag2DX12::Context antiLag{};
     bool antiLag2 = false;
+
+    // Reflex through NVAPI when Streamline isn't loaded (FSR mode on NVIDIA).
+    bool nvReflex = false, lowLatency = true;
+    uint64_t nvFrame = 0;
 } *g;
 
 std::string g_status = "not initialised";
@@ -222,6 +227,8 @@ FW_API const char* fw_status(void) { return g_status.c_str(); }
 
 FW_API uint32_t fw_gpu_vendor(void) { return g ? g->vendorId : 0; }
 
+void nvSleepMode();
+
 FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint8_t glLuid[8]) {
     if (g) return g->warp.ready() ? 0 : -1;  // a failed init stays failed; fw_status says why
     g = new Bridge();
@@ -289,6 +296,11 @@ FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint
     }
     g->antiLag2 = AMD::AntiLag2DX12::Initialize(&g->antiLag, g->device.Get()) == S_OK;
     logf("[fwbridge] AMD Anti-Lag 2 %s", g->antiLag2 ? "active" : "not available (needs an AMD GPU and driver)");
+    if (!g->sl && g->vendorId == 0x10DE && NvAPI_Initialize() == NVAPI_OK) {
+        g->nvReflex = true;
+        nvSleepMode();
+    }
+    if (!g->sl && g->vendorId == 0x10DE) logf("[fwbridge] Reflex through NVAPI %s", g->nvReflex ? "ready" : "unavailable");
     CHECK((g->sl ? g->slDevice : g->device)->CreateCommandQueue(&qd, IID_PPV_ARGS(&g->queue)), "command queue");
     for (auto& a : g->alloc)
         CHECK(g->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "command allocator");
@@ -408,6 +420,23 @@ void releaseFgInputs() {
     for (HANDLE* h : {&g->fgDepthHandle, &g->fgMvecHandle, &g->fgHudlessHandle})
         if (*h) { CloseHandle(*h); *h = nullptr; }
     g->fgDepth.Reset(); g->fgMvec.Reset(); g->fgHudless.Reset();
+}
+
+void nvSleepMode() {
+    NV_SET_SLEEP_MODE_PARAMS p{};
+    p.version = NV_SET_SLEEP_MODE_PARAMS_VER;
+    p.bLowLatencyMode = g->lowLatency;
+    p.bUseMarkersToOptimize = g->lowLatency;
+    if (NvAPI_D3D_SetSleepMode(g->device.Get(), &p) != NVAPI_OK) { logf("[fwbridge] NVAPI sleep mode failed: Reflex off"); g->nvReflex = false; }
+}
+
+void nvMarker(NV_LATENCY_MARKER_TYPE type) {
+    if (!g->nvReflex) return;
+    NV_LATENCY_MARKER_PARAMS p{};
+    p.version = NV_LATENCY_MARKER_PARAMS_VER;
+    p.frameID = g->nvFrame;
+    p.markerType = type;
+    NvAPI_D3D_SetLatencyMarker(g->device.Get(), &p);
 }
 
 // (Re)creates the FSR frame generation context for this display size. Returns true on success.
@@ -583,11 +612,13 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
 
     g->queue->Wait(g->fence.Get(), waitValue);  // GL finished the frame
     if (g->sl && g->token) slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *g->token);
+    nvMarker(RENDERSUBMIT_END);
     ID3D12CommandList* lists[] = {g->presentList.Get()};
     g->queue->ExecuteCommandLists(1, lists);
     g->queue->Signal(g->fence.Get(), signalValue);  // GL may write the present texture again
     g->presentSlotValue[slot] = g->lastSignal = signalValue;
     if (g->sl && g->token) slPCLSetMarker(sl::PCLMarker::ePresentStart, *g->token);
+    nvMarker(PRESENT_START);
     if (g->antiLag2) {
         if (g->fsr) {
             // AMD's FSR swap chain tells Anti-Lag 2 which presented frames are generated, given the context this way.
@@ -598,6 +629,7 @@ FW_API int fw_present(uint64_t waitValue, uint64_t signalValue, uint32_t syncInt
         AMD::AntiLag2DX12::MarkEndOfFrameRendering(&g->antiLag);
     }
     const HRESULT hr = g->swap->Present(syncInterval, syncInterval == 0 && g->tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    nvMarker(PRESENT_END);
     if (g->sl && g->token) {
         slPCLSetMarker(sl::PCLMarker::ePresentEnd, *g->token);
         sl::DLSSGState st{};
@@ -620,6 +652,19 @@ FW_API int fw_fg_backend(void) { return !g ? 0 : g->sl ? 1 : g->fsr ? 2 : 0; }
 
 FW_API int fw_antilag2(void) { return g && g->antiLag2 ? 1 : 0; }
 
+FW_API void fw_low_latency(int on) {
+    if (!g || g->lowLatency == (on != 0)) return;
+    g->lowLatency = on != 0;
+    if (g->sl) {
+        sl::ReflexOptions reflex{};
+        reflex.mode = g->lowLatency ? sl::ReflexMode::eLowLatency : sl::ReflexMode::eOff;
+        slReflexSetOptions(reflex);
+    }
+    if (g->nvReflex) nvSleepMode();
+}
+
+FW_API int fw_latency_mode(void) { return !g ? 0 : g->sl ? 1 : g->nvReflex ? 2 : g->antiLag2 ? 3 : 0; }
+
 FW_API int fw_fg_inputs(uint32_t width, uint32_t height, FwFgInputs* out) {
     if (!g || !(g->sl || g->fsr)) return fail("fw_fg_inputs without frame generation");
     waitFor(g->lastSignal);
@@ -637,8 +682,14 @@ FW_API int fw_fg_inputs(uint32_t width, uint32_t height, FwFgInputs* out) {
 }
 
 FW_API void fw_frame_begin(void) {
-    if (g && g->antiLag2) AMD::AntiLag2DX12::Update(&g->antiLag, true, 0);  // just before Minecraft reads input
-    if (!g || !g->sl) return;
+    if (!g) return;
+    if (g->antiLag2) AMD::AntiLag2DX12::Update(&g->antiLag, g->lowLatency, 0);  // just before Minecraft reads input
+    if (g->nvReflex) {
+        ++g->nvFrame;
+        if (g->lowLatency) NvAPI_D3D_Sleep(g->device.Get());
+        nvMarker(SIMULATION_START);
+    }
+    if (!g->sl) return;
     ++g->frameIndex;
     if (slGetNewFrameToken(g->token, &g->frameIndex) != sl::Result::eOk) { g->token = nullptr; return; }
     slReflexSleep(*g->token);
@@ -646,6 +697,7 @@ FW_API void fw_frame_begin(void) {
 }
 
 FW_API void fw_frame_render_start(void) {
+    if (g) { nvMarker(SIMULATION_END); nvMarker(RENDERSUBMIT_START); }
     if (!g || !g->token) return;
     slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *g->token);
     slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *g->token);

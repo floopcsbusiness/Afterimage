@@ -245,7 +245,7 @@ public final class FrameWarp {
 			b.get(luid);
 		}
 		bridge = new Bridge(dll);
-		if (Present.ON && !Config.forceFsr) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
+		if (Present.ON && !Config.startWithFsr()) bridge.streamlineEnable(latewarpDir);  // THE FINALS keeps Streamline next to the warp DLL
 		if (Present.ON) bridge.fsrEnable(dll.getParent());  // AMD's FSR DLLs sit next to fwbridge.dll; used when Streamline isn't
 		bridge.init(latewarpDir, FabricLoader.getInstance().getGameDir().resolve("framewarp"), luid);
 		semaphore = glGenSemaphoresEXT();
