@@ -44,6 +44,7 @@ constexpr auto kLatchTimeout = std::chrono::milliseconds(50);
 
 struct Bridge {
     ComPtr<IDXGIAdapter1> adapter;
+    uint32_t vendorId = 0;
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<ID3D12CommandAllocator> alloc[kSlots];
@@ -198,6 +199,8 @@ extern "C" {
 
 FW_API const char* fw_status(void) { return g_status.c_str(); }
 
+FW_API uint32_t fw_gpu_vendor(void) { return g ? g->vendorId : 0; }
+
 FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint8_t glLuid[8]) {
     if (g) return g->warp.ready() ? 0 : -1;  // a failed init stays failed; fw_status says why
     g = new Bridge();
@@ -211,7 +214,8 @@ FW_API int fw_init(const wchar_t* latewarpDir, const wchar_t* logDir, const uint
     CHECK(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&g->adapter)), "find GL's GPU by LUID");
     DXGI_ADAPTER_DESC1 ad;
     g->adapter->GetDesc1(&ad);
-    logf("[fwbridge] adapter: %ls", ad.Description);
+    g->vendorId = ad.VendorId;
+    logf("[fwbridge] adapter: %ls (vendor 0x%04X)", ad.Description, ad.VendorId);
 
     if (!g_slDir.empty()) {
         // shortcut: no signature check of sl.interposer.dll itself (Streamline checks its plugins); it comes from the

@@ -74,6 +74,7 @@ FW_API int fw_fg_constants(const float viewToClip[16], const float clipToView[16
                            float nearZ, float farZ, float fovY, float aspect, int reset);
 FW_API int fw_fg_set(int framesToGenerate);  // 0 = off, 1 = 2x, 2 = 3x, 3 = 4x
 FW_API int fw_fg_max(void);                   // most frames this GPU can generate per rendered frame (1 on RTX 40)
+FW_API uint32_t fw_gpu_vendor(void);          // PCI vendor id: 0x10DE NVIDIA, 0x1002/0x1022 AMD, 0x8086 Intel
 // DLSS-G status (0 = ok, see sl::DLSSGStatus) and frames presented since the last call.
 FW_API uint32_t fw_fg_state(uint32_t* presentedSinceLastCall);
 FW_API void fw_shutdown(void);

@@ -2,7 +2,6 @@ package dev.framewarp;
 
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -33,7 +32,7 @@ public final class FrameWarp {
 	static final Logger LOG = LoggerFactory.getLogger("framewarp");
 	private static final float DEG = (float) (Math.PI / 180.0);
 
-	private static boolean broken, toggleDown, overlayDown;
+	private static boolean broken;
 	private static Bridge bridge;
 	private static int width, height;
 	private static int colorTex, depthTex, outputTex, maskTex, depthFbo, semaphore, program, vao;
@@ -173,20 +172,16 @@ public final class FrameWarp {
 	}
 
 	private static void pollToggle(Minecraft mc) {
-		boolean down = InputConstants.isKeyDown(InputConstants.KEY_F8);
-		if (down && !toggleDown) {
+		if (Keys.WARP.consumeClick()) {
 			Config.warp = !Config.warp;
 			Config.save();
 			LOG.info("Frame Warp {}", Config.warp ? "on" : "off");
 			mc.gui.hud.setOverlayMessage(Component.literal("Frame Warp: " + (broken ? "failed, see log" : Config.warp ? "on" : "off")), false);
 		}
-		toggleDown = down;
-		boolean f9 = InputConstants.isKeyDown(InputConstants.KEY_F9);
-		if (f9 && !overlayDown) {
+		if (Keys.OVERLAY.consumeClick()) {
 			Config.overlay = !Config.overlay;
 			Config.save();
 		}
-		overlayDown = f9;
 	}
 
 	static boolean enabled() {
@@ -255,8 +250,10 @@ public final class FrameWarp {
 		semaphore = glGenSemaphoresEXT();
 		program = depthProgram();
 		vao = glGenVertexArrays();
-		LOG.info("Frame Warp ready (F8 toggles). Bridge: {}", bridge.status());
-		Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp: on (F8 toggles)"), false);
+		LOG.info("Frame Warp ready (toggle key in Controls, default F8). Bridge: {}", bridge.status());
+		int vendor = bridge.gpuVendor();
+		LOG.info("GPU vendor 0x{} -> frame generation path {}", Integer.toHexString(vendor), Gpu.pathFor(vendor, bridge.fgAvailable()));
+		Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Frame Warp: on (" + Keys.WARP.getTranslatedKeyMessage().getString() + " toggles)"), false);
 	}
 
 	private static void resize(int w, int h) {

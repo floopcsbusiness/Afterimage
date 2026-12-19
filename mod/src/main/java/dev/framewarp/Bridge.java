@@ -21,6 +21,7 @@ final class Bridge {
 
 	private final MethodHandle init, resize, begin, latch, timeouts, status, presentInit, presentResize, present;
 	private final MethodHandle slEnable, fgAvailable, fgInputs, frameBegin, frameRenderStart, fgConstants, fgSet, fgState, fgMax;
+	private final MethodHandle gpuVendor;
 	private final MemorySegment fgOut = Arena.global().allocate(48), fgMats = Arena.global().allocate(JAVA_FLOAT, 64 + 9), fgPresented = Arena.global().allocate(JAVA_INT);
 	private final MemorySegment presentOut = Arena.global().allocate(16);
 	private final MemorySegment mats = Arena.global().allocate(JAVA_FLOAT, 64);
@@ -47,6 +48,7 @@ final class Bridge {
 				ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT, JAVA_FLOAT, JAVA_INT));
 		fgSet = l.downcallHandle(lib.findOrThrow("fw_fg_set"), FunctionDescriptor.of(JAVA_INT, JAVA_INT));
 		fgMax = l.downcallHandle(lib.findOrThrow("fw_fg_max"), FunctionDescriptor.of(JAVA_INT));
+		gpuVendor = l.downcallHandle(lib.findOrThrow("fw_gpu_vendor"), FunctionDescriptor.of(JAVA_INT));
 		fgState = l.downcallHandle(lib.findOrThrow("fw_fg_state"), FunctionDescriptor.of(JAVA_INT, ADDRESS));
 	}
 
@@ -205,6 +207,15 @@ final class Bridge {
 	int fgMax() {
 		try {
 			return (int) fgMax.invokeExact();
+		} catch (Throwable t) {
+			throw new IllegalStateException(t);
+		}
+	}
+
+	/** PCI vendor id of the GPU fw_init bound to: 0x10DE NVIDIA, 0x1002/0x1022 AMD, 0x8086 Intel, 0 if not initialized. */
+	int gpuVendor() {
+		try {
+			return (int) gpuVendor.invokeExact();
 		} catch (Throwable t) {
 			throw new IllegalStateException(t);
 		}
