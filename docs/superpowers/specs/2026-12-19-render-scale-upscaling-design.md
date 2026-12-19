@@ -9,6 +9,11 @@ number of pixels rendered. The user maxes these out at about 60 fps at 1440p. Re
 resolution and upscaling the finished image gives a large fps gain on any pack, at the cost of some softness. This
 works alongside Frame Warp and frame generation; it does not replace either.
 
+Measured in the Task 1 spike (Rethinking Voxels, RTX 4070 Ti, 2560x1440, frame generation off): Iris targets follow
+the scaled main target as expected, but 50% scale gave 67-74 -> 85-96 fps (+27%), far below the pixel-count estimate:
+much of this pack's cost (voxel volume, voxel ray tracing, shadow maps, CPU) does not scale with screen resolution.
+The user chose to continue anyway; gains will vary by pack.
+
 ## Goals
 
 - Works with **any** shader pack, and with no pack (vanilla rendering), without per-pack code.
