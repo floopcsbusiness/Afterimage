@@ -324,6 +324,9 @@ public final class FrameWarp {
 		fullscreenPass(targetFbo, prog0, width, height, mainDepth, withHandDepth, noHandDepth);
 	}
 
+	/** Sampler for unit 0 during the next fullscreenPass only (0 = the texture's own state). */
+	static int unit0Sampler;
+
 	/** One fullscreen triangle into targetFbo at w x h with textures on units 0-2; GL state is restored after. */
 	static void fullscreenPass(int targetFbo, int prog0, int w, int h, int mainDepth, int withHandDepth, int noHandDepth) {
 		if (vao == 0) vao = glGenVertexArrays();  // Render Scale can run before Frame Warp starts
@@ -355,7 +358,7 @@ public final class FrameWarp {
 		glUseProgram(prog0);
 		glBindVertexArray(vao);
 		glBindTexture(GL_TEXTURE_2D, mainDepth);
-		glBindSampler(0, 0);
+		glBindSampler(0, unit0Sampler);
 		glActiveTexture(GL_TEXTURE1);
 		glBindTexture(GL_TEXTURE_2D, withHandDepth);
 		glBindSampler(1, 0);

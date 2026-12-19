@@ -18,7 +18,7 @@ import static org.lwjgl.opengl.GL45C.*;
  * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 final class Fsr1 {
-	private static int easu, rcas, mid, midFbo, midW, midH;
+	private static int easu, rcas, mid, midFbo, midW, midH, clampSampler;
 
 	private Fsr1() {}
 
@@ -27,7 +27,14 @@ final class Fsr1 {
 		if (easu == 0) {
 			easu = program(EASU);
 			rcas = program(RCAS);
+			// textureGather at the screen edge must not wrap to the opposite edge, whatever the target's own wrap mode.
+			clampSampler = glCreateSamplers();
+			glSamplerParameteri(clampSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glSamplerParameteri(clampSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			glSamplerParameteri(clampSampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glSamplerParameteri(clampSampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		}
+		FrameWarp.unit0Sampler = clampSampler;
 		if (mid == 0 || midW != dstW || midH != dstH) {
 			if (mid != 0) glDeleteTextures(mid);
 			mid = glCreateTextures(GL_TEXTURE_2D);
@@ -47,6 +54,7 @@ final class Fsr1 {
 		// FsrRcasCon: sharpness in stops, 0 = sharpest.
 		glProgramUniform1f(rcas, glGetUniformLocation(rcas, "con"), (float) Math.pow(2, -(1 - sharpness01) * 2));
 		FrameWarp.fullscreenPass(dstFbo, rcas, dstW, dstH, mid, 0, 0);
+		FrameWarp.unit0Sampler = 0;
 	}
 
 	private static int program(String fragment) {
