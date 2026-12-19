@@ -7,6 +7,7 @@
 		"BakedSheetGlyphAccessor",
 		"CameraMixin",
 		"FontAccessor",
+		"GameRendererAccessor",
 		"GameRendererMixin",
 		"GlSurfaceMixin",
 		"GuiMixin",
