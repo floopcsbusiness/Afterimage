@@ -66,6 +66,23 @@ All settings are also in **Mods → Afterimage → Configure** (needs Mod Menu):
   any frame rate.
 - **Max Edge Overscan**: renders a slightly wider view during fast turns, so the warp has real pixels at the screen
   edges. Cleaner edges on fast flicks, a softer image while turning. Off is sharpest.
+- **Render Scale**: Off, 85, 77, 67, 59 or 50%. Renders the world at a lower resolution and upscales it with AMD FSR 1;
+  the HUD stays at full resolution. Changes apply right away. Also on Sodium's video settings page.
+- **Upscale Sharpness**: how much FSR 1 sharpens the upscaled image. Lower it if small bright details shimmer.
+
+### Render Scale performance
+
+Rethinking Voxels at 2560x1440 on an RTX 4070 Ti, frame generation and Frame Warp off:
+
+| Render Scale | World resolution | fps |
+|---|---|---|
+| Off | 2560x1440 | 85 |
+| 85% | 2176x1224 | 96 |
+| 77% | 1971x1109 | 98 |
+| 67% | 1715x965 | 106 |
+| 50% | 1280x720 | 118 |
+
+How much it helps depends on the pack. Packs that are limited by things other than resolution gain less.
 
 ## Limits
 
@@ -75,6 +92,9 @@ All settings are also in **Mods → Afterimage → Configure** (needs Mod Menu):
 - Frame Warp corrects camera turns only. Clicks, movement and moving mobs are not warped.
 - On very fast turns the screen edges show older pixels with a dithered seam. Max Edge Overscan reduces this.
 - Voxy for 26.3 does not load alongside Iris 1.12 yet (a Voxy/Iris limit, not Afterimage's).
+- Render Scale upscales the held hand along with the world, so it is as soft as the world.
+- Render Scale uses FSR 1, which works on one frame at a time: small bright details such as torch flames can shimmer at
+  low scales. A temporal upscaler (FSR 2/3 or DLSS) would fix that but is not built yet.
 - Screen recorders must use display capture (for example OBS Display Capture). Game capture only sees the loading
   screen, because frames are shown through Direct3D 12, not OpenGL.
 
@@ -104,6 +124,7 @@ frame generation inputs and what was tried and dropped.
 
 - [chasmlol/reflex2-warp-lab](https://github.com/chasmlol/reflex2-warp-lab) for reverse-engineering the Frame Warp
   runtime and the Latewarp wrapper (MIT).
+- AMD for FidelityFX Super Resolution 1 (MIT); Render Scale's upscaler is a GLSL port of it.
 - NVIDIA for Reflex, Frame Warp and DLSS. All NVIDIA files remain NVIDIA's and are loaded from your own install.
 
 ## License
