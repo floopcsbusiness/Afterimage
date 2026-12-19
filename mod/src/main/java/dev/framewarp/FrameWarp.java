@@ -259,7 +259,7 @@ public final class FrameWarp {
 		bridge.init(latewarpDir, FabricLoader.getInstance().getGameDir().resolve("framewarp"), luid);
 		semaphore = glGenSemaphoresEXT();
 		program = depthProgram();
-		vao = glGenVertexArrays();
+		if (vao == 0) vao = glGenVertexArrays();
 		warpOk = bridge.warpAvailable();
 		// DLSS can never run here (no NVIDIA files, or not an NVIDIA GPU): switch the choice to FSR once.
 		if ((latewarpDir == null || !Gpu.isNvidia(bridge.gpuVendor())) && Config.fgMode == Config.FgMode.DLSS) {
@@ -321,6 +321,12 @@ public final class FrameWarp {
 	 */
 	/** Draws one fullscreen triangle with prog into fbo, textures on units 0-2, and restores the GL state it touched. */
 	static void fullscreenPass(int targetFbo, int prog0, int mainDepth, int withHandDepth, int noHandDepth) {
+		fullscreenPass(targetFbo, prog0, width, height, mainDepth, withHandDepth, noHandDepth);
+	}
+
+	/** One fullscreen triangle into targetFbo at w x h with textures on units 0-2; GL state is restored after. */
+	static void fullscreenPass(int targetFbo, int prog0, int w, int h, int mainDepth, int withHandDepth, int noHandDepth) {
+		if (vao == 0) vao = glGenVertexArrays();  // Render Scale can run before Frame Warp starts
 		int fbo = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING), prog = glGetInteger(GL_CURRENT_PROGRAM), va = glGetInteger(GL_VERTEX_ARRAY_BINDING);
 		int unit = glGetInteger(GL_ACTIVE_TEXTURE);
 		int[] vp = new int[4];
@@ -340,7 +346,7 @@ public final class FrameWarp {
 		int tex0 = glGetInteger(GL_TEXTURE_BINDING_2D), sampler0 = glGetInteger(GL_SAMPLER_BINDING);
 
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFbo);
-		glViewport(0, 0, width, height);
+		glViewport(0, 0, w, h);
 		glDisable(GL_DEPTH_TEST);
 		glDisable(GL_BLEND);
 		glDisable(GL_CULL_FACE);

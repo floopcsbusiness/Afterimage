@@ -25,7 +25,7 @@ public final class RenderScale {
 
 	private static RenderTarget display;  // full window size; null while off
 	private static boolean swapped;       // GameRenderer.mainRenderTarget currently points at display
-	private static int fullW, readFbo, drawFbo;
+	private static int fullW, drawFbo;
 
 	/** GameRenderer.render head: the world renders into the scaled target; rebuild targets if the setting changed. */
 	public static void frameStart() {
@@ -45,16 +45,10 @@ public final class RenderScale {
 		if (!on() || display == null || swapped) return;
 		Minecraft mc = Minecraft.getInstance();
 		RenderTarget world = mc.gameRenderer.mainRenderTarget();
-		if (readFbo == 0) {
-			readFbo = glCreateFramebuffers();
-			drawFbo = glCreateFramebuffers();
-		}
-		glNamedFramebufferTexture(readFbo, GL_COLOR_ATTACHMENT0, ((GlTexture) world.getColorTexture()).glId(), 0);
+		if (drawFbo == 0) drawFbo = glCreateFramebuffers();
+		int worldColor = ((GlTexture) world.getColorTexture()).glId();
 		glNamedFramebufferTexture(drawFbo, GL_COLOR_ATTACHMENT0, ((GlTexture) display.getColorTexture()).glId(), 0);
-		boolean scissor = glIsEnabled(GL_SCISSOR_TEST);  // blits obey scissor; some screens leave it on
-		glDisable(GL_SCISSOR_TEST);
-		glBlitNamedFramebuffer(readFbo, drawFbo, 0, 0, world.width, world.height, 0, 0, display.width, display.height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-		if (scissor) glEnable(GL_SCISSOR_TEST);
+		Fsr1.upscale(worldColor, world.width, world.height, drawFbo, display.width, display.height, Config.upscaleSharpness / 100f);
 		worldTarget = world;
 		((GameRendererAccessor) mc.gameRenderer).framewarp$setMainRenderTarget(display);
 		swapped = true;
