@@ -135,7 +135,9 @@ public final class FrameGen {
 		}
 		updateStats(bridge);
 		if (!active) return;
-		if (main.width != w || main.height != h) setup(bridge, main.width, main.height);
+		// With Render Scale the inputs are window-sized like the final image; depth is sampled up from the world target.
+		RenderTarget out = RenderScale.on() && RenderScale.displayTarget() != null ? RenderScale.displayTarget() : main;
+		if (out.width != w || out.height != h) setup(bridge, out.width, out.height);
 
 		// Camera-relative matrices: this frame's camera sits at the origin, last frame's is offset by the move.
 		FrameWarp.projection(proj16);
@@ -154,9 +156,10 @@ public final class FrameGen {
 		// Motion vectors and depth, written top-down.
 		int[] hand = IrisHook.handMaskDepthTextures();
 		glProgramUniformMatrix4fv(program, glGetUniformLocation(program, "clipToPrev"), false, clipToPrev.get(new float[16]));
+		glProgramUniform2f(program, glGetUniformLocation(program, "outPx"), w, h);
 		glProgramUniform1f(program, glGetUniformLocation(program, "handScale"), hand != null ? Overscan.scale() : 1);
 		int mainDepth = ((GlTexture) main.getDepthTexture()).glId();
-		FrameWarp.fullscreenPass(fbo, program, mainDepth, hand != null ? hand[0] : mainDepth, hand != null ? hand[1] : mainDepth);
+		FrameWarp.fullscreenPass(fbo, program, w, h, mainDepth, hand != null ? hand[0] : mainDepth, hand != null ? hand[1] : mainDepth);
 
 		// Constants in D3D clip space (row-vector bytes = JOML column-major bytes).
 		Matrix4f viewToClip = new Matrix4f(GL_TO_D3D).mul(proj);
@@ -252,17 +255,20 @@ public final class FrameGen {
 				uniform sampler2D withHandDepthTex;
 				uniform sampler2D noHandDepthTex;
 				uniform mat4 clipToPrev;
+				uniform vec2 outPx;
 				uniform float handScale;  // Iris's hand depth copies are not cropped by overscan: map this pixel into them
 				layout(location = 0) out vec4 outDepth;
 				layout(location = 1) out vec4 outMotion;
 				void main() {
+				    // Output is window-sized; depth may be smaller (Render Scale): fetch the nearest depth texel.
+				    vec2 outSize = outPx;
+				    vec2 uv = vec2(gl_FragCoord.x, outSize.y - gl_FragCoord.y) / outSize;
 				    ivec2 size = textureSize(depthTex, 0);
-				    ivec2 src = ivec2(gl_FragCoord.x, size.y - 1 - int(gl_FragCoord.y));
+				    ivec2 src = min(ivec2(uv * vec2(size)), size - 1);
 				    float d = texelFetch(depthTex, src, 0).r;
 				    outDepth = vec4(d, 0.0, 0.0, 1.0);
-				    vec2 uv = (vec2(src) + 0.5) / vec2(size);
 				    vec4 prev = clipToPrev * vec4(uv * 2.0 - 1.0, d, 1.0);
-				    vec2 motion = prev.w > 0.0 ? ((prev.xy / prev.w) * 0.5 + 0.5 - uv) * vec2(size) : vec2(0.0);
+				    vec2 motion = prev.w > 0.0 ? ((prev.xy / prev.w) * 0.5 + 0.5 - uv) * outSize : vec2(0.0);
 				    vec2 hsz = vec2(textureSize(withHandDepthTex, 0));
 				    ivec2 hsrc = ivec2((vec2(src) + 0.5 - hsz * 0.5) / handScale + hsz * 0.5);
 				    bool hand = texelFetch(withHandDepthTex, hsrc, 0).r != texelFetch(noHandDepthTex, hsrc, 0).r;

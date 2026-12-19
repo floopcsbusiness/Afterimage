@@ -18,6 +18,9 @@ public final class Overlay {
 				FrameGen.on() ? String.format("Frame Gen %s %dx  %.0f fps shown%s", FrameGen.backend(), Math.min(Config.multiplier, FrameGen.maxMultiplier()), FrameGen.shownFps, FrameGen.status > 0 ? String.format("  status 0x%X", FrameGen.status) : "")
 						: Config.fgMode == Config.FgMode.OFF ? "Frame Gen OFF" : "Frame Gen: " + java.util.Objects.requireNonNullElse(FrameGen.blockedReason(Config.fgMode), "paused in menus"),
 				"Low latency: " + FrameGen.latencyName(),
+				RenderScale.on() && RenderScale.displayTarget() != null ? String.format("Render %dx%d -> %dx%d (%d%%)",
+						RenderScale.scaled(RenderScale.displayTarget().width), RenderScale.scaled(RenderScale.displayTarget().height),
+						RenderScale.displayTarget().width, RenderScale.displayTarget().height, Config.renderScale) : "Render Scale OFF",
 				"Input latency (F8 to compare)",
 				String.format("  warp on:  %s", ms(on, LatencyMeter.worstOn)),
 				String.format("  warp off: %s", ms(off, LatencyMeter.worstOff)),
